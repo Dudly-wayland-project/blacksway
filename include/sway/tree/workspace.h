@@ -2,7 +2,7 @@
 #define _SWAY_WORKSPACE_H
 
 #include <stdbool.h>
-#include <wlr/types/wlr_scene.h>
+#include <blackswayfx/types/blacksway_scene.h>
 #include <wlr/types/wlr_ext_workspace_v1.h>
 #include "sway/config.h"
 #include "sway/tree/container.h"
@@ -27,8 +27,8 @@ struct sway_workspace {
 	struct sway_node node;
 
 	struct {
-		struct wlr_scene_tree *tiling;
-		struct wlr_scene_tree *fullscreen;
+		struct blacksway_scene_tree *tiling;
+		struct blacksway_scene_tree *fullscreen;
 	} layers;
 
 	struct sway_container *fullscreen;

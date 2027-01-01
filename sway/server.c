@@ -10,6 +10,7 @@
 #include <wlr/config.h>
 #include <wlr/render/allocator.h>
 #include <wlr/render/wlr_renderer.h>
+#include <blackswayfx/render/fx_renderer/fx_renderer.h>
 #include <wlr/types/wlr_alpha_modifier_v1.h>
 #include <wlr/types/wlr_color_management_v1.h>
 #include <wlr/types/wlr_color_representation_v1.h>
@@ -63,7 +64,6 @@
 #include "sway/output.h"
 #include "sway/desktop/dmabuf_implicit_barrier.h"
 #include "sway/drm_policy.h"
-#include "sway/renderer_proxy.h"
 #include "sway/server.h"
 #include "sway/input/cursor.h"
 #include "sway/tree/root.h"
@@ -241,12 +241,14 @@ static void do_renderer_recreate(void *data) {
 	server->recreating_renderer = NULL;
 
 	sway_log(SWAY_INFO, "Re-creating renderer after GPU reset");
-	struct wlr_renderer *renderer = wlr_renderer_autocreate(server->backend);
+	struct wlr_renderer *renderer =
+		blacksway_fx_renderer_create(server->backend);
 	if (renderer == NULL) {
 		sway_log(SWAY_ERROR, "Unable to create renderer");
 		return;
 	}
-	renderer = sway_renderer_proxy_create(renderer);
+	blacksway_fx_renderer_set_nvidia_sync_workaround(renderer,
+		config == NULL || config->nvidia_sync_workaround);
 
 	struct wlr_allocator *allocator =
 		wlr_allocator_autocreate(server->backend, renderer);
@@ -270,6 +272,9 @@ static void do_renderer_recreate(void *data) {
 	wl_list_for_each(output, &root->all_outputs, link) {
 		wlr_output_init_render(output->wlr_output,
 			server->allocator, server->renderer);
+		if (output->scene_output) {
+			blacksway_scene_output_damage_whole(output->scene_output);
+		}
 	}
 
 	wlr_allocator_destroy(old_allocator);
@@ -293,7 +298,7 @@ static void handle_new_foreign_toplevel_capture_request(struct wl_listener *list
 	struct sway_view *view = request->toplevel_handle->data;
 
 	if (view->image_capture_source == NULL) {
-		view->image_capture_source = wlr_ext_image_capture_source_v1_create_with_scene_node(
+		view->image_capture_source = blacksway_ext_image_capture_source_v1_create_with_scene_node(
 			&view->image_capture_scene->tree.node, server.wl_event_loop, server.allocator, server.renderer);
 		if (view->image_capture_source == NULL) {
 			return;
@@ -334,12 +339,11 @@ bool server_init(struct sway_server *server) {
 
 	wlr_multi_for_each_backend(server->backend, detect_gpu_drivers, NULL);
 
-	server->renderer = wlr_renderer_autocreate(server->backend);
+	server->renderer = blacksway_fx_renderer_create(server->backend);
 	if (!server->renderer) {
 		sway_log(SWAY_ERROR, "Failed to create renderer");
 		return false;
 	}
-	server->renderer = sway_renderer_proxy_create(server->renderer);
 
 	server->renderer_lost.notify = handle_renderer_lost;
 	wl_signal_add(&server->renderer->events.lost, &server->renderer_lost);
@@ -406,7 +410,7 @@ bool server_init(struct sway_server *server) {
 		sway_log(SWAY_ERROR, "Failed to create gamma control manager");
 		return false;
 	}
-	wlr_scene_set_gamma_control_manager_v1(root->root_scene,
+	blacksway_scene_set_gamma_control_manager_v1(root->root_scene,
 		server->gamma_control_manager_v1);
 
 	server->new_output.notify = handle_new_output;
@@ -725,7 +729,7 @@ bool server_init(struct sway_server *server) {
 			sway_log(SWAY_ERROR, "Failed to create color manager");
 			return false;
 		}
-		wlr_scene_set_color_manager_v1(root->root_scene, cm);
+		blacksway_scene_set_color_manager_v1(root->root_scene, cm);
 	}
 
 	if (!wlr_color_representation_manager_v1_create_with_renderer(

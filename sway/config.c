@@ -22,6 +22,8 @@
 #include "sway/commands.h"
 #include "sway/config.h"
 #include "sway/criteria.h"
+#include "sway/layer_criteria.h"
+#include "sway/fx.h"
 #include "sway/desktop/transaction.h"
 #include "sway/server.h"
 #include "sway/swaynag.h"
@@ -166,6 +168,25 @@ void free_config(struct sway_config *config) {
 		}
 		list_free(config->criteria);
 	}
+	if (config->layer_criteria) {
+		for (int i = 0; i < config->layer_criteria->length; ++i) {
+			layer_criteria_destroy(config->layer_criteria->items[i]);
+		}
+		list_free(config->layer_criteria);
+	}
+	sway_animation_config_clear(&config->window_animation_open);
+	sway_animation_config_clear(&config->window_animation_close);
+	sway_animation_config_clear(&config->window_animation_move);
+	sway_animation_config_clear(&config->window_animation_resize);
+	sway_animation_config_clear(&config->window_animation_scratchpad);
+	sway_animation_config_clear(&config->window_animation_workspace);
+	sway_animation_config_clear(&config->window_animation_layer);
+	if (config->fx_shaders) {
+		for (int i = 0; i < config->fx_shaders->length; ++i) {
+			blacksway_fx_shader_unref(config->fx_shaders->items[i]);
+		}
+		list_free(config->fx_shaders);
+	}
 	list_free(config->no_focus);
 	list_free(config->active_bar_modifiers);
 	list_free_items_and_destroy(config->config_chain);
@@ -220,6 +241,8 @@ static void config_defaults(struct sway_config *config) {
 	if (!(config->bars = create_list())) goto cleanup;
 	if (!(config->workspace_configs = create_list())) goto cleanup;
 	if (!(config->criteria = create_list())) goto cleanup;
+	if (!(config->layer_criteria = create_list())) goto cleanup;
+	if (!(config->fx_shaders = create_list())) goto cleanup;
 	if (!(config->no_focus = create_list())) goto cleanup;
 	if (!(config->seat_configs = create_list())) goto cleanup;
 	if (!(config->output_configs = create_list())) goto cleanup;
@@ -308,6 +331,41 @@ static void config_defaults(struct sway_config *config) {
 	config->hide_edge_borders = E_NONE;
 	config->hide_edge_borders_smart = ESMART_OFF;
 	config->hide_lone_tab = false;
+
+	config->corner_radius = 10;
+	config->smart_corner_radius = true;
+	config->shadow_enabled = true;
+	config->shadows_on_csd_enabled = true;
+	config->shadow_blur_radius = 20;
+	config->shadow_offset_x = 0.0f;
+	config->shadow_offset_y = 4.0f;
+	color_to_rgba(config->shadow_color, 0x00000080);
+	color_to_rgba(config->shadow_inactive_color, 0x00000040);
+
+	// Enable blur by default with deliberately conservative parameters.
+	config->blur_enabled = true;
+	config->blur_xray = false;
+	config->blur_data = blur_data_get_default();
+	config->blur_data.radius = 4;
+	config->blur_data.num_passes = 2;
+
+	config->window_effect_default = NULL;
+	config->window_effect_scope = SWAY_WINDOW_EFFECT_SCOPE_ALL;
+	config->window_effect_include_titlebar = true;
+	config->window_effect_include_border = true;
+	config->window_effect_include_shadow = true;
+	config->window_effect_include_popups = true;
+
+	config->animations_enabled = true;
+	sway_animation_config_defaults_open(&config->window_animation_open);
+	sway_animation_config_defaults_close(&config->window_animation_close);
+	sway_animation_config_defaults_move(&config->window_animation_move);
+	sway_animation_config_defaults_resize(&config->window_animation_resize);
+	sway_animation_config_defaults_scratchpad(
+		&config->window_animation_scratchpad);
+	sway_animation_config_defaults_workspace(
+		&config->window_animation_workspace);
+	sway_animation_config_defaults_layer(&config->window_animation_layer);
 
 	config->has_focused_tab_title = false;
 
@@ -543,6 +601,10 @@ bool load_main_config(const char *file, bool is_active, bool validating) {
 				swaynag_show(&config->swaynag_config_errors);
 			}
 		}
+	}
+
+	if (root != NULL) {
+		root_apply_fx_config();
 	}
 
 	if (old_config) {

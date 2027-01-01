@@ -34,6 +34,7 @@
 #include "sway/tree/container.h"
 #include "sway/tree/view.h"
 #include "sway/tree/workspace.h"
+#include "sway/animation.h"
 #include "sway/config.h"
 #include "sway/xdg_decoration.h"
 #include "stringop.h"
@@ -41,7 +42,7 @@
 static void handle_outputs_update(
 		struct wl_listener *listener, void *data) {
 	struct sway_view *view = wl_container_of(listener, view, outputs_update);
-	struct wlr_scene_outputs_update_event *event = data;
+	struct blacksway_scene_outputs_update_event *event = data;
 
 	struct wlr_foreign_toplevel_handle_v1 *toplevel = view->foreign_toplevel;
 	if (toplevel) {
@@ -49,7 +50,7 @@ static void handle_outputs_update(
 		wl_list_for_each_safe(toplevel_output, tmp, &toplevel->outputs, link) {
 			bool active = false;
 			for (size_t i = 0; i < event->size; i++) {
-				struct wlr_scene_output *scene_output = event->active[i];
+				struct blacksway_scene_output *scene_output = event->active[i];
 				if (scene_output->output == toplevel_output->output) {
 					active = true;
 					break;
@@ -62,14 +63,14 @@ static void handle_outputs_update(
 		}
 
 		for (size_t i = 0; i < event->size; i++) {
-			struct wlr_scene_output *scene_output = event->active[i];
+			struct blacksway_scene_output *scene_output = event->active[i];
 			wlr_foreign_toplevel_handle_v1_output_enter(toplevel, scene_output->output);
 		}
 	}
 }
 
 static bool handle_point_accepts_input(
-		struct wlr_scene_buffer *buffer, double *x, double *y) {
+		struct blacksway_scene_buffer *buffer, double *x, double *y) {
 	return false;
 }
 
@@ -86,13 +87,13 @@ bool view_init(struct sway_view *view, enum sway_view_type type,
 		goto err;
 	}
 
-	view->output_handler = wlr_scene_buffer_create(view->scene_tree, NULL);
+	view->output_handler = blacksway_scene_buffer_create(view->scene_tree, NULL);
 	if (!view->output_handler) {
 		sway_log(SWAY_ERROR, "Failed to allocate a scene node");
 		goto err;
 	}
 
-	view->image_capture_scene = wlr_scene_create();
+	view->image_capture_scene = blacksway_scene_create();
 	if (view->image_capture_scene == NULL) {
 		goto err;
 	}
@@ -113,7 +114,7 @@ bool view_init(struct sway_view *view, enum sway_view_type type,
 	return true;
 
 err:
-	wlr_scene_node_destroy(&view->scene_tree->node);
+	blacksway_scene_node_destroy(&view->scene_tree->node);
 	return false;
 }
 
@@ -134,8 +135,8 @@ void view_destroy(struct sway_view *view) {
 	list_free(view->executed_criteria);
 
 	view_assign_ctx(view, NULL);
-	wlr_scene_node_destroy(&view->image_capture_scene->tree.node);
-	wlr_scene_node_destroy(&view->scene_tree->node);
+	blacksway_scene_node_destroy(&view->image_capture_scene->tree.node);
+	blacksway_scene_node_destroy(&view->scene_tree->node);
 	if (view->impl->destroy) {
 		view->impl->destroy(view);
 	} else {
@@ -941,6 +942,7 @@ void view_map(struct sway_view *view, struct wlr_surface *wlr_surface,
 	}
 
 	view_execute_criteria(view);
+	sway_animation_start_open(view->container);
 
 	bool set_focus = should_focus(view);
 
@@ -971,6 +973,7 @@ void view_map(struct sway_view *view, struct wlr_surface *wlr_surface,
 
 void view_unmap(struct sway_view *view) {
 	wl_signal_emit_mutable(&view->events.unmap, view);
+	sway_animation_start_close(view->container);
 
 	view->executed_criteria->length = 0;
 
@@ -1042,9 +1045,9 @@ void view_center_and_clip_surface(struct sway_view *view) {
 		int y = (int) fmax(0, (con->current.content_height - view->geometry.height) / 2);
 		clip_to_geometry = !view->using_csd;
 
-		wlr_scene_node_set_position(&view->content_tree->node, x, y);
+		blacksway_scene_node_set_position(&view->content_tree->node, x, y);
 	} else {
-		wlr_scene_node_set_position(&view->content_tree->node, 0, 0);
+		blacksway_scene_node_set_position(&view->content_tree->node, 0, 0);
 	}
 
 	// only make sure to clip the content if there is content to clip
@@ -1058,7 +1061,7 @@ void view_center_and_clip_surface(struct sway_view *view) {
 				.height = con->current.content_height,
 			};
 		}
-		wlr_scene_subsurface_tree_set_clip(&con->view->content_tree->node, &clip);
+		blacksway_scene_subsurface_tree_set_clip(&con->view->content_tree->node, &clip);
 	}
 }
 
@@ -1237,32 +1240,34 @@ void view_remove_saved_buffer(struct sway_view *view) {
 		return;
 	}
 
-	wlr_scene_node_destroy(&view->saved_surface_tree->node);
+	blacksway_scene_node_destroy(&view->saved_surface_tree->node);
 	view->saved_surface_tree = NULL;
-	wlr_scene_node_set_enabled(&view->content_tree->node, true);
+	blacksway_scene_node_set_enabled(&view->content_tree->node, true);
 }
 
-static void view_save_buffer_iterator(struct wlr_scene_buffer *buffer,
+static void view_save_buffer_iterator(struct blacksway_scene_buffer *buffer,
 		int sx, int sy, void *data) {
-	struct wlr_scene_tree *tree = data;
+	struct blacksway_scene_tree *tree = data;
 
-	struct wlr_scene_buffer *sbuf = wlr_scene_buffer_create(tree, NULL);
+	struct blacksway_scene_buffer *sbuf = blacksway_scene_buffer_create(tree, NULL);
 	if (!sbuf) {
 		sway_log(SWAY_ERROR, "Could not allocate a scene buffer when saving a surface");
 		return;
 	}
 
-	wlr_scene_buffer_set_dest_size(sbuf,
+	blacksway_scene_buffer_set_dest_size(sbuf,
 		buffer->dst_width, buffer->dst_height);
-	wlr_scene_buffer_set_opaque_region(sbuf, &buffer->opaque_region);
-	wlr_scene_buffer_set_opacity(sbuf, buffer->opacity);
-	wlr_scene_buffer_set_filter_mode(sbuf, buffer->filter_mode);
-	wlr_scene_buffer_set_transfer_function(sbuf, buffer->transfer_function);
-	wlr_scene_buffer_set_primaries(sbuf, buffer->primaries);
-	wlr_scene_buffer_set_source_box(sbuf, &buffer->src_box);
-	wlr_scene_node_set_position(&sbuf->node, sx, sy);
-	wlr_scene_buffer_set_transform(sbuf, buffer->transform);
-	wlr_scene_buffer_set_buffer(sbuf, buffer->buffer);
+	blacksway_scene_buffer_set_opaque_region(sbuf, &buffer->opaque_region);
+	blacksway_scene_buffer_set_opacity(sbuf, buffer->opacity);
+	blacksway_scene_buffer_set_filter_mode(sbuf, buffer->filter_mode);
+	blacksway_scene_buffer_set_transfer_function(sbuf, buffer->transfer_function);
+	blacksway_scene_buffer_set_primaries(sbuf, buffer->primaries);
+	blacksway_scene_buffer_set_source_box(sbuf, &buffer->src_box);
+	blacksway_scene_node_set_position(&sbuf->node, sx, sy);
+	blacksway_scene_buffer_set_transform(sbuf, buffer->transform);
+	blacksway_scene_buffer_set_buffer(sbuf, buffer->buffer);
+	blacksway_scene_buffer_set_corner_radii(sbuf, buffer->corners);
+	scene_descriptor_assign(&sbuf->node, SWAY_SCENE_DESC_SAVED_BUFFER, tree);
 }
 
 void view_save_buffer(struct sway_view *view) {
@@ -1270,7 +1275,7 @@ void view_save_buffer(struct sway_view *view) {
 		view_remove_saved_buffer(view);
 	}
 
-	view->saved_surface_tree = wlr_scene_tree_create(view->scene_tree);
+	view->saved_surface_tree = blacksway_scene_tree_create(view->scene_tree);
 	if (!view->saved_surface_tree) {
 		sway_log(SWAY_ERROR, "Could not allocate a scene tree node when saving a surface");
 		return;
@@ -1279,14 +1284,14 @@ void view_save_buffer(struct sway_view *view) {
 	// Make sure the output handler is placed above the saved surface so we don't send
 	// spurious events to the foreign toplevel handler. Also, make the saved surface tree
 	// is disabled until it is ready to replace the real surface.
-	wlr_scene_node_place_below(&view->saved_surface_tree->node, &view->output_handler->node);
-	wlr_scene_node_set_enabled(&view->saved_surface_tree->node, false);
+	blacksway_scene_node_place_below(&view->saved_surface_tree->node, &view->output_handler->node);
+	blacksway_scene_node_set_enabled(&view->saved_surface_tree->node, false);
 
-	wlr_scene_node_for_each_buffer(&view->content_tree->node,
+	blacksway_scene_node_for_each_buffer(&view->content_tree->node,
 		view_save_buffer_iterator, view->saved_surface_tree);
 
-	wlr_scene_node_set_enabled(&view->content_tree->node, false);
-	wlr_scene_node_set_enabled(&view->saved_surface_tree->node, true);
+	blacksway_scene_node_set_enabled(&view->content_tree->node, false);
+	blacksway_scene_node_set_enabled(&view->saved_surface_tree->node, true);
 }
 
 bool view_is_transient_for(struct sway_view *child,
@@ -1308,10 +1313,10 @@ bool view_can_tear(struct sway_view *view) {
 	return false;
 }
 
-static void send_frame_done_iterator(struct wlr_scene_buffer *scene_buffer,
+static void send_frame_done_iterator(struct blacksway_scene_buffer *scene_buffer,
 		int x, int y, void *data) {
 	struct timespec *when = data;
-	struct wlr_scene_surface *scene_surface = wlr_scene_surface_try_from_buffer(scene_buffer);
+	struct blacksway_scene_surface *scene_surface = blacksway_scene_surface_try_from_buffer(scene_buffer);
 	if (scene_surface == NULL) {
 		return;
 	}
@@ -1322,8 +1327,8 @@ void view_send_frame_done(struct sway_view *view) {
 	struct timespec when;
 	clock_gettime(CLOCK_MONOTONIC, &when);
 
-	struct wlr_scene_node *node;
+	struct blacksway_scene_node *node;
 	wl_list_for_each(node, &view->content_tree->children, link) {
-		wlr_scene_node_for_each_buffer(node, send_frame_done_iterator, &when);
+		blacksway_scene_node_for_each_buffer(node, send_frame_done_iterator, &when);
 	}
 }

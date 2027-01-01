@@ -20,6 +20,10 @@
 #include "sway/tree/root.h"
 #include "wlr-layer-shell-unstable-v1-protocol.h"
 #include <pango/pangocairo.h>
+#include <blackswayfx/types/fx/blur_data.h>
+#include <blackswayfx/types/fx/effect_shader.h>
+#include "fx.h"
+#include "animation.h"
 
 // TODO: Refactor this shit
 
@@ -570,6 +574,38 @@ struct sway_config {
 	enum edge_border_types hide_edge_borders;
 	enum edge_border_smart_types hide_edge_borders_smart;
 	bool hide_lone_tab;
+
+	int corner_radius;
+	bool smart_corner_radius;
+	bool shadow_enabled;
+	bool shadows_on_csd_enabled;
+	int shadow_blur_radius;
+	float shadow_offset_x;
+	float shadow_offset_y;
+	float shadow_color[4];
+	float shadow_inactive_color[4];
+
+	bool blur_enabled;
+	bool blur_xray;
+	struct blur_data blur_data;
+	list_t *layer_criteria;
+
+	list_t *fx_shaders;
+	struct blacksway_fx_shader *window_effect_default;
+	enum sway_window_effect_scope window_effect_scope;
+	bool window_effect_include_titlebar;
+	bool window_effect_include_border;
+	bool window_effect_include_shadow;
+	bool window_effect_include_popups;
+
+	bool animations_enabled;
+	struct sway_animation_config window_animation_open;
+	struct sway_animation_config window_animation_close;
+	struct sway_animation_config window_animation_move;
+	struct sway_animation_config window_animation_resize;
+	struct sway_animation_config window_animation_scratchpad;
+	struct sway_animation_config window_animation_workspace;
+	struct sway_animation_config window_animation_layer;
 
 	// border colors
 	struct {

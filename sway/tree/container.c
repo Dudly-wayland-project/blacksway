@@ -7,7 +7,9 @@
 #include <wlr/types/wlr_linux_dmabuf_v1.h>
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_subcompositor.h>
+#include <blackswayfx/types/fx/clipped_region.h>
 #include "sway/config.h"
+#include "sway/fx.h"
 #include "sway/desktop/transaction.h"
 #include "sway/input/input-manager.h"
 #include "sway/input/seat.h"
@@ -25,7 +27,7 @@
 #include "log.h"
 #include "stringop.h"
 
-static struct wlr_scene_rect *alloc_rect_node(struct wlr_scene_tree *parent,
+static struct blacksway_scene_rect *alloc_rect_node(struct blacksway_scene_tree *parent,
 		bool *failed) {
 	if (*failed) {
 		return NULL;
@@ -33,14 +35,42 @@ static struct wlr_scene_rect *alloc_rect_node(struct wlr_scene_tree *parent,
 
 	// just pass in random values. These will be overwritten when
 	// they need to be used.
-	struct wlr_scene_rect *rect = wlr_scene_rect_create(
+	struct blacksway_scene_rect *rect = blacksway_scene_rect_create(
 		parent, 0, 0, (float[4]){0.f, 0.f, 0.f, 1.f});
 	if (!rect) {
-		sway_log(SWAY_ERROR, "Failed to allocate a wlr_scene_rect");
+		sway_log(SWAY_ERROR, "Failed to allocate a blacksway_scene_rect");
 		*failed = true;
 	}
 
 	return rect;
+}
+
+static struct blacksway_scene_blur *alloc_scene_blur(
+		struct blacksway_scene_tree *parent, bool *failed) {
+	if (*failed) {
+		return NULL;
+	}
+	struct blacksway_scene_blur *blur =
+		blacksway_scene_blur_create(parent, 0, 0);
+	if (!blur) {
+		sway_log(SWAY_ERROR, "Failed to allocate a blacksway_scene_blur");
+		*failed = true;
+	}
+	return blur;
+}
+
+static struct blacksway_scene_shadow *alloc_scene_shadow(
+		struct blacksway_scene_tree *parent, bool *failed) {
+	if (*failed) {
+		return NULL;
+	}
+	struct blacksway_scene_shadow *shadow = blacksway_scene_shadow_create(
+		parent, 0, 0, 0, 0.0f, (float[4]){0.f, 0.f, 0.f, 1.f});
+	if (!shadow) {
+		sway_log(SWAY_ERROR, "Failed to allocate a blacksway_scene_shadow");
+		*failed = true;
+	}
+	return shadow;
 }
 
 struct sway_container *container_create(struct sway_view *view) {
@@ -53,37 +83,42 @@ struct sway_container *container_create(struct sway_view *view) {
 
 	// Container tree structure
 	// - scene tree
-	//   - title bar
+	//   - blur (outside of the window effect capture)
+	//   - effect (window visual tree)
+	//     - shadow
+	//     - title bar
+	//       - border
+	//       - background left/right
+	//       - title text
+	//       - marks text
 	//     - border
-	//     - background
-	//     - title text
-	//     - marks text
-	//   - border
-	//     - border top/bottom/left/right
-	//     - content_tree (we put the content node here so when we disable the
-	//       border everything gets disabled. We only render the content iff there
-	//       is a border as well)
-	//     - buffer used for output enter/leave events for foreign_toplevel
+	//       - border top/bottom/left/right
+	//     - content_tree
+	//       - view/children
+	//   - buffer used for output enter/leave events for foreign_toplevel
 	bool failed = false;
 	c->scene_tree = alloc_scene_tree(root->staging, &failed);
 
-	c->title_bar.tree = alloc_scene_tree(c->scene_tree, &failed);
-	c->title_bar.border = alloc_scene_tree(c->title_bar.tree, &failed);
-	c->title_bar.background = alloc_scene_tree(c->title_bar.tree, &failed);
-
-	// for opacity purposes we need to carfully create the scene such that
-	// none of our rect nodes as well as text buffers don't overlap. To do
-	// this we have to create rects such that they go around text buffers
-	for (int i = 0; i < 4; i++) {
-		alloc_rect_node(c->title_bar.border, &failed);
+	c->blur = alloc_scene_blur(c->scene_tree, &failed);
+	if (!failed) {
+		c->effect = blacksway_scene_effect_create(c->scene_tree, 0, 0);
+		if (!c->effect) {
+			sway_log(SWAY_ERROR,
+				"Failed to allocate a blacksway_scene_effect");
+			failed = true;
+		}
 	}
+	struct blacksway_scene_tree *effect_tree = c->effect ?
+		&c->effect->tree : c->scene_tree;
+	c->shadow = alloc_scene_shadow(effect_tree, &failed);
 
-	for (int i = 0; i < 5; i++) {
-		alloc_rect_node(c->title_bar.background, &failed);
-	}
+	c->title_bar.tree = alloc_scene_tree(effect_tree, &failed);
+	c->title_bar.border = alloc_rect_node(c->title_bar.tree, &failed);
+	c->title_bar.background_left = alloc_rect_node(c->title_bar.tree, &failed);
+	c->title_bar.background_right = alloc_rect_node(c->title_bar.tree, &failed);
 
-	c->border.tree = alloc_scene_tree(c->scene_tree, &failed);
-	c->content_tree = alloc_scene_tree(c->border.tree, &failed);
+	c->border.tree = alloc_scene_tree(effect_tree, &failed);
+	c->content_tree = alloc_scene_tree(effect_tree, &failed);
 
 	if (view) {
 		// only containers with views can have borders
@@ -93,13 +128,24 @@ struct sway_container *container_create(struct sway_view *view) {
 		c->border.right = alloc_rect_node(c->border.tree, &failed);
 	}
 
+	if (!failed && c->effect) {
+		blacksway_scene_node_set_effect_part(&c->shadow->node,
+			BLACKSWAY_SCENE_EFFECT_PART_SHADOW);
+		blacksway_scene_node_set_effect_part(&c->title_bar.tree->node,
+			BLACKSWAY_SCENE_EFFECT_PART_TITLEBAR);
+		blacksway_scene_node_set_effect_part(&c->border.tree->node,
+			BLACKSWAY_SCENE_EFFECT_PART_BORDER);
+		blacksway_scene_node_set_effect_part(&c->content_tree->node,
+			BLACKSWAY_SCENE_EFFECT_PART_CONTENT);
+	}
+
 	if (!failed && !scene_descriptor_assign(&c->scene_tree->node,
 			SWAY_SCENE_DESC_CONTAINER, c)) {
 		failed = true;
 	}
 
 	if (failed) {
-		wlr_scene_node_destroy(&c->scene_tree->node);
+		blacksway_scene_node_destroy(&c->scene_tree->node);
 		free(c);
 		return NULL;
 	}
@@ -112,14 +158,67 @@ struct sway_container *container_create(struct sway_view *view) {
 	c->pending.layout = L_NONE;
 	c->view = view;
 	c->alpha = 1.0f;
+	c->corner_radius = config->corner_radius;
+	c->blur_enabled = config->blur_enabled;
+	c->shadow_enabled = config->shadow_enabled;
+	c->window_effect = config->window_effect_default;
+	if (c->window_effect) {
+		blacksway_fx_shader_ref(c->window_effect);
+	}
+	c->window_effect_include_titlebar =
+		config->window_effect_include_titlebar;
+	c->window_effect_include_border =
+		config->window_effect_include_border;
+	c->window_effect_include_shadow =
+		config->window_effect_include_shadow;
+	c->window_effect_include_popups =
+		config->window_effect_include_popups;
+	sway_animation_config_copy(&c->window_animation_open,
+		&config->window_animation_open);
+	sway_animation_config_copy(&c->window_animation_close,
+		&config->window_animation_close);
+	sway_animation_config_copy(&c->window_animation_move,
+		&config->window_animation_move);
+	sway_animation_config_copy(&c->window_animation_resize,
+		&config->window_animation_resize);
+	sway_animation_config_copy(&c->window_animation_scratchpad,
+		&config->window_animation_scratchpad);
+	c->open_animation = NULL;
+	c->geometry_animation = NULL;
+	c->anim_prev_valid = false;
 	c->marks = create_list();
 
 	wl_signal_init(&c->events.destroy);
 	wl_signal_emit_mutable(&root->events.new_node, &c->node);
 
+	container_update_window_effect(c);
 	container_update(c);
 
 	return c;
+}
+
+void container_update_window_effect(struct sway_container *con) {
+	if (!con || !con->effect) {
+		return;
+	}
+	uint32_t mask = BLACKSWAY_SCENE_EFFECT_PART_CONTENT;
+	if (con->window_effect_include_titlebar) {
+		mask |= BLACKSWAY_SCENE_EFFECT_PART_TITLEBAR;
+	}
+	if (con->window_effect_include_border) {
+		mask |= BLACKSWAY_SCENE_EFFECT_PART_BORDER;
+	}
+	if (con->window_effect_include_shadow) {
+		mask |= BLACKSWAY_SCENE_EFFECT_PART_SHADOW;
+	}
+	if (con->window_effect_include_popups) {
+		mask |= BLACKSWAY_SCENE_EFFECT_PART_POPUPS;
+	}
+	blacksway_scene_effect_set_include_parts(con->effect, mask);
+	blacksway_scene_effect_set_shader(con->effect, con->window_effect);
+	sway_fx_update_popups(con);
+	blacksway_scene_effect_autosize(con->effect);
+	blacksway_scene_effect_invalidate(con->effect);
 }
 
 static bool container_is_focused(struct sway_container *con, void *data) {
@@ -185,7 +284,7 @@ static bool container_is_current_floating(struct sway_container *container) {
 }
 
 // scene rect wants premultiplied colors
-static void scene_rect_set_color(struct wlr_scene_rect *rect,
+static void scene_rect_set_color(struct blacksway_scene_rect *rect,
 		const float color[4], float opacity) {
 	const float premultiplied[] = {
 		color[0] * color[3] * opacity,
@@ -194,7 +293,19 @@ static void scene_rect_set_color(struct wlr_scene_rect *rect,
 		color[3] * opacity,
 	};
 
-	wlr_scene_rect_set_color(rect, premultiplied);
+	blacksway_scene_rect_set_color(rect, premultiplied);
+}
+
+static void scene_shadow_set_color(struct blacksway_scene_shadow *shadow,
+		const float color[4], float opacity) {
+	const float premultiplied[] = {
+		color[0] * color[3] * opacity,
+		color[1] * color[3] * opacity,
+		color[2] * color[3] * opacity,
+		color[3] * opacity,
+	};
+
+	blacksway_scene_shadow_set_color(shadow, premultiplied);
 }
 
 void container_update(struct sway_container *con) {
@@ -223,22 +334,20 @@ void container_update(struct sway_container *con) {
 		}
 	}
 
-	struct wlr_scene_node *node;
-	wl_list_for_each(node, &con->title_bar.border->children, link) {
-		struct wlr_scene_rect *rect = wlr_scene_rect_from_node(node);
-		scene_rect_set_color(rect, colors->border, alpha);
-	}
-
-	wl_list_for_each(node, &con->title_bar.background->children, link) {
-		struct wlr_scene_rect *rect = wlr_scene_rect_from_node(node);
-		scene_rect_set_color(rect, colors->background, alpha);
-	}
+	scene_rect_set_color(con->title_bar.border, colors->border, alpha);
+	scene_rect_set_color(con->title_bar.background_left, colors->background, alpha);
+	scene_rect_set_color(con->title_bar.background_right, colors->background, alpha);
 
 	if (con->view) {
 		scene_rect_set_color(con->border.top, colors->child_border, alpha);
 		scene_rect_set_color(con->border.bottom, bottom, alpha);
 		scene_rect_set_color(con->border.left, colors->child_border, alpha);
 		scene_rect_set_color(con->border.right, right, alpha);
+
+		const float *shadow_color = view_is_urgent(con->view) ||
+			con->current.focused ? config->shadow_color :
+			config->shadow_inactive_color;
+		scene_shadow_set_color(con->shadow, shadow_color, alpha);
 	}
 
 	if (con->title_bar.title_text) {
@@ -260,26 +369,59 @@ void container_update_itself_and_parents(struct sway_container *con) {
 	}
 }
 
-static void update_rect_list(struct wlr_scene_tree *tree, pixman_region32_t *region) {
-	int len;
-	const pixman_box32_t *rects = pixman_region32_rectangles(region, &len);
+static struct fx_corner_radii get_titlebar_corners(struct sway_container *con) {
+	int radius = container_has_corner_radius(con) ? con->corner_radius +
+		con->current.border_thickness - config->titlebar_border_thickness : 0;
+	struct fx_corner_radii corners = corner_radii_top(radius);
 
-	wlr_scene_node_set_enabled(&tree->node, len > 0);
-	if (len == 0) {
-		return;
+	enum sway_container_layout layout;
+	const list_t *siblings;
+	if (con->current.parent) {
+		layout = con->current.parent->current.layout;
+		siblings = con->current.parent->current.children;
+	} else if (con->current.workspace) {
+		layout = con->current.workspace->layout;
+		siblings = con->current.workspace->tiling;
+	} else {
+		return corners;
 	}
 
-	int i = 0;
-	struct wlr_scene_node *node;
-	wl_list_for_each(node, &tree->children, link) {
-		struct wlr_scene_rect *rect = wlr_scene_rect_from_node(node);
-		wlr_scene_node_set_enabled(&rect->node, i < len);
-
-		if (i < len) {
-			const pixman_box32_t *box = &rects[i++];
-			wlr_scene_node_set_position(&rect->node, box->x1, box->y1);
-			wlr_scene_rect_set_size(rect, box->x2 - box->x1, box->y2 - box->y1);
+	if (layout == L_TABBED && siblings->length > 1) {
+		if (siblings->items[0] == con) {
+			corners.top_right = 0;
+		} else if (siblings->items[siblings->length - 1] == con) {
+			corners.top_left = 0;
+		} else {
+			return corner_radii_none();
 		}
+	} else if (layout == L_STACKED && siblings->items[0] != con) {
+		return corner_radii_none();
+	}
+
+	return corners;
+}
+
+static void arrange_titlebar_bg_rect(struct blacksway_scene_rect *rect,
+		int x, int y, int width, int height,
+		struct fx_corner_radii corners, struct wlr_box *cut) {
+	blacksway_scene_node_set_position(&rect->node, x, y);
+	blacksway_scene_rect_set_size(rect, width, height);
+	blacksway_scene_rect_set_corner_radii(rect, corners);
+	blacksway_scene_node_set_enabled(&rect->node, width > 0 && height > 0);
+
+	if (cut && cut->width > 0) {
+		blacksway_scene_rect_set_clipped_region(rect, (struct clipped_region) {
+			.corners = {0},
+			.area = {
+				.x = cut->x - x,
+				.y = cut->y - y,
+				.width = cut->width,
+				.height = cut->height,
+			},
+		});
+	} else {
+		blacksway_scene_rect_set_clipped_region(rect,
+			clipped_region_get_default());
 	}
 }
 
@@ -289,8 +431,8 @@ void container_arrange_title_bar(struct sway_container *con) {
 	int width = con->title_width;
 	int height = container_titlebar_height();
 
-	pixman_region32_t text_area;
-	pixman_region32_init(&text_area);
+	struct wlr_box left_cut = {0};
+	struct wlr_box right_cut = {0};
 
 	if (con->title_bar.marks_text) {
 		struct sway_text_node *node = con->title_bar.marks_text;
@@ -302,7 +444,6 @@ void container_arrange_title_bar(struct sway_container *con) {
 		} else {
 			h_padding = width - config->titlebar_h_padding - marks_buffer_width;
 		}
-
 		h_padding = MAX(h_padding, config->titlebar_h_padding);
 
 		int alloc_width = MIN((int)node->width,
@@ -310,11 +451,17 @@ void container_arrange_title_bar(struct sway_container *con) {
 		alloc_width = MAX(alloc_width, 0);
 
 		sway_text_node_set_max_width(node, alloc_width);
-		wlr_scene_node_set_position(node->node,
+		blacksway_scene_node_set_position(node->node,
 			h_padding, (height - node->height) >> 1);
 
-		pixman_region32_union_rect(&text_area, &text_area,
-			node->node->x, node->node->y, alloc_width, node->height);
+		struct wlr_box *slot = title_align == ALIGN_RIGHT ?
+			&left_cut : &right_cut;
+		*slot = (struct wlr_box) {
+			.x = node->node->x,
+			.y = node->node->y,
+			.width = alloc_width,
+			.height = node->height,
+		};
 	}
 
 	if (con->title_bar.title_text) {
@@ -328,44 +475,67 @@ void container_arrange_title_bar(struct sway_container *con) {
 		} else {
 			h_padding = config->titlebar_h_padding;
 		}
-
 		h_padding = MAX(h_padding, config->titlebar_h_padding);
 
-		int alloc_width = MIN((int) node->width,
+		int alloc_width = MIN((int)node->width,
 			width - h_padding - config->titlebar_h_padding);
 		alloc_width = MAX(alloc_width, 0);
 
 		sway_text_node_set_max_width(node, alloc_width);
-		wlr_scene_node_set_position(node->node,
+		blacksway_scene_node_set_position(node->node,
 			h_padding, (height - node->height) >> 1);
 
-		pixman_region32_union_rect(&text_area, &text_area,
-			node->node->x, node->node->y, alloc_width, node->height);
+		struct wlr_box *slot = title_align == ALIGN_RIGHT ?
+			&right_cut : &left_cut;
+		*slot = (struct wlr_box) {
+			.x = node->node->x,
+			.y = node->node->y,
+			.width = alloc_width,
+			height = node->height,
+		};
 	}
 
 	// silence pixman errors
 	if (width <= 0 || height <= 0) {
-		pixman_region32_fini(&text_area);
 		return;
 	}
 
-	pixman_region32_t background, border;
-
 	int thickness = config->titlebar_border_thickness;
-	pixman_region32_init_rect(&background,
-		thickness, thickness,
-		width - thickness * 2, height - thickness * 2);
-	pixman_region32_init_rect(&border, 0, 0, width, height);
-	pixman_region32_subtract(&border, &border, &background);
+	int bg_width = width - thickness * 2;
+	int bg_height = height - thickness * 2;
 
-	pixman_region32_subtract(&background, &background, &text_area);
-	pixman_region32_fini(&text_area);
+	struct fx_corner_radii corners = get_titlebar_corners(con);
 
-	update_rect_list(con->title_bar.background, &background);
-	pixman_region32_fini(&background);
+	int right_x = right_cut.width > 0 ? right_cut.x : thickness + bg_width;
+	right_x = MAX(right_x, thickness);
 
-	update_rect_list(con->title_bar.border, &border);
-	pixman_region32_fini(&border);
+	int left_width = MAX(right_x - thickness, 0);
+	int right_width = MAX(thickness + bg_width - right_x, 0);
+
+	arrange_titlebar_bg_rect(con->title_bar.background_left,
+		thickness, thickness, left_width, bg_height,
+		right_width > 0 ? fx_corner_radii_filter(corners,
+			corner_radii_left(1)) : corners,
+		&left_cut);
+	arrange_titlebar_bg_rect(con->title_bar.background_right,
+		right_x, thickness, right_width, bg_height,
+		left_width > 0 ? fx_corner_radii_filter(corners,
+			corner_radii_right(1)) : corners,
+		&right_cut);
+
+	blacksway_scene_rect_set_size(con->title_bar.border, width, height);
+	blacksway_scene_rect_set_corner_radii(con->title_bar.border,
+		fx_corner_radii_extend(corners, thickness));
+	blacksway_scene_rect_set_clipped_region(con->title_bar.border,
+		(struct clipped_region) {
+		.corners = corners,
+		.area = {
+			.x = thickness,
+			.y = thickness,
+			.width = bg_width,
+			.height = bg_height,
+		},
+	});
 
 	container_update(con);
 }
@@ -401,7 +571,7 @@ void container_update_marks(struct sway_container *con) {
 
 	if (!buffer) {
 		if (con->title_bar.marks_text) {
-			wlr_scene_node_destroy(con->title_bar.marks_text->node);
+			blacksway_scene_node_destroy(con->title_bar.marks_text->node);
 			con->title_bar.marks_text = NULL;
 		}
 	} else if (!con->title_bar.marks_text) {
@@ -425,7 +595,7 @@ void container_update_title_bar(struct sway_container *con) {
 	struct border_colors *colors = container_get_current_colors(con);
 
 	if (con->title_bar.title_text) {
-		wlr_scene_node_destroy(con->title_bar.title_text->node);
+		blacksway_scene_node_destroy(con->title_bar.title_text->node);
 		con->title_bar.title_text = NULL;
 	}
 
@@ -435,7 +605,7 @@ void container_update_title_bar(struct sway_container *con) {
 	// we always have to remake these text buffers completely for text font
 	// changes etc...
 	if (con->title_bar.marks_text) {
-		wlr_scene_node_destroy(con->title_bar.marks_text->node);
+		blacksway_scene_node_destroy(con->title_bar.marks_text->node);
 		con->title_bar.marks_text = NULL;
 	}
 
@@ -467,8 +637,16 @@ void container_destroy(struct sway_container *con) {
 		}
 	}
 
+	sway_animation_cancel_open(con);
+	sway_animation_cancel_geometry(con);
 	scene_node_disown_children(con->content_tree);
-	wlr_scene_node_destroy(&con->scene_tree->node);
+	blacksway_scene_node_destroy(&con->scene_tree->node);
+	blacksway_fx_shader_unref(con->window_effect);
+	sway_animation_config_clear(&con->window_animation_open);
+	sway_animation_config_clear(&con->window_animation_close);
+	sway_animation_config_clear(&con->window_animation_move);
+	sway_animation_config_clear(&con->window_animation_resize);
+	sway_animation_config_clear(&con->window_animation_scratchpad);
 	free(con);
 }
 
@@ -1350,6 +1528,37 @@ bool container_is_fullscreen_or_child(struct sway_container *container) {
 	return false;
 }
 
+bool container_has_shadow(struct sway_container *con) {
+	if (!con->view) {
+		return false;
+	}
+	bool shadow_enabled = con->shadow_enabled &&
+		(con->current.border != B_CSD || config->shadows_on_csd_enabled);
+
+	if (!con->current.workspace) {
+		return shadow_enabled;
+	}
+
+	struct side_gaps gaps = con->current.workspace->current_gaps;
+	bool has_gaps = gaps.top > 0 || gaps.right > 0 ||
+		gaps.bottom > 0 || gaps.left > 0;
+
+	return (container_is_floating_or_child(con) || has_gaps) && shadow_enabled;
+}
+
+bool container_has_corner_radius(struct sway_container *con) {
+	if (!con) {
+		return false;
+	}
+	if (!con->current.workspace) {
+		return con->corner_radius > 0;
+	}
+	return (container_is_floating_or_child(con) ||
+			!(config->smart_corner_radius &&
+				con->current.workspace->current_gaps.top == 0)) &&
+		con->corner_radius > 0;
+}
+
 enum sway_container_layout container_parent_layout(struct sway_container *con) {
 	if (con->pending.parent) {
 		return con->pending.parent->pending.layout;
@@ -1629,7 +1838,7 @@ void container_raise_floating(struct sway_container *con) {
 		// it's okay to just raise the scene directly instead of waiting
 		// for the transaction to go through. We won't be reconfiguring
 		// surfaces
-		wlr_scene_node_raise_to_top(&floater->scene_tree->node);
+		blacksway_scene_node_raise_to_top(&floater->scene_tree->node);
 
 		list_move_to_end(floater->pending.workspace->floating, floater);
 		node_set_dirty(&floater->pending.workspace->node);

@@ -5,7 +5,7 @@ Guidance for AI agents and contributors working on **blacksway**.
 blacksway is an independent fork of sway 1.12, written in C11 and built with
 Meson/Ninja against wlroots 0.20.x. It keeps sway/i3 command and protocol
 compatibility while adding NVIDIA-specific fixes:
-`sway/renderer_proxy.c`, `sway/desktop/dmabuf_implicit_barrier.c`, and
+`blackswayfx/`, `sway/nvidia.c`, `sway/desktop/dmabuf_implicit_barrier.c`, and
 `sway/drm_policy.c`.
 
 ## Core Requirements
@@ -46,8 +46,9 @@ Every change must preserve or improve:
 
 - The event loop is single-threaded. Avoid `sleep()`, busy loops, blocking I/O,
   or synchronous GPU waits in normal rendering paths.
-- Keep `glFinish()` limited to `renderer_proxy.c` for NVIDIA GLES2 passes that
-  lack an explicit `signal_timeline`. Do not add global GPU flushes.
+- Keep `glFinish()` limited to `blackswayfx/render/fx_renderer/fx_pass.c` for
+  NVIDIA GLES2 passes that lack an explicit `signal_timeline` and only while
+  `nvidia_sync_workaround` is enabled. Do not add global GPU flushes.
 - Keep the DRM exclusion path fail-closed without opening excluded devices
   during policy evaluation; device enumeration may use libdrm metadata, but
   open only allowed KMS nodes.
@@ -78,13 +79,33 @@ Every change must preserve or improve:
 
 ## Project-Specific Invariants
 
-- **NVIDIA renderer proxy** (`sway/renderer_proxy.c`)
-  - Only wraps NVIDIA DRM + GLES2 renderers.
-  - Must forward all `wlr_renderer_impl` methods and `events.lost`.
-  - Calls `glFinish()` before real pass submission only when the pass has no
-    `signal_timeline` and `nvidia_sync_workaround` is enabled.
-  - This relies on wlroots 0.20.x GLES2 keeping the EGL context current for the
-    pass lifetime; recheck on any wlroots version bump.
+- **In-tree FX scene/renderer** (`blackswayfx/`)
+  - Scene APIs are explicitly namespaced `blacksway_scene_*`; do not call or
+    include wlroots `wlr_scene_*` APIs from sway or blackswayfx.
+  - `blackswayfx` is compiled against wlroots 0.20.x private struct layouts
+    (`-DWLR_PRIVATE=`). Re-audit copied scene/renderer code on wlroots bumps.
+  - Public renderer entry points use `blacksway_fx_*`. Keep effect/slot APIs
+    prefixed and documented before exposing them to sway.
+  - NVIDIA `glFinish()` lives in the FX renderer pass submit path and is
+    controlled by `blacksway_fx_renderer_set_nvidia_sync_workaround()`; it must
+    apply only to NVIDIA with no `signal_timeline`.
+  - Preserve the prefix-compatible layout of scene structs and keep scene
+    ownership/damage/visibility invariants intact when extending nodes.
+- **Animation and effect capture** (`sway/animation.c`,
+  `blackswayfx/types/scene/blacksway_scene.c`, `blackswayfx/render/fx_renderer/`)
+  - Animations are driven from the output repaint tick; avoid blocking work or
+    per-frame heap allocations in the animation/effect render paths.
+  - Effect framebuffers are cached per renderer with a bounded LRU
+    (16 buffers / 128 MiB); keep cache eviction bounded and reset caches with
+    renderer recreation.
+  - Closing animations use cloned scene buffers that hold buffer references;
+    release all listeners, snapshot nodes, shader references, and popup extras
+    on finish/cancel/destroy paths.
+  - Popup capture extras use `skip_render` on popup nodes; ensure extra
+    listeners are removed before either the popup or effect tree is destroyed.
+- **NVIDIA DRM detection** (`sway/nvidia.c`)
+  - `sway_renderer_is_nvidia()` checks the renderer DRM fd driver name; keep it
+    free of rendering-side effects.
 - **Implicit DMA-BUF barrier** (`sway/desktop/dmabuf_implicit_barrier.c`)
   - Only active for NVIDIA renderers and controlled by
     `nvidia_sync_workaround`.

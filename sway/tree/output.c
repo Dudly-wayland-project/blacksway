@@ -89,18 +89,21 @@ static void restore_workspaces(struct sway_output *output) {
 }
 
 static void destroy_scene_layers(struct sway_output *output) {
-	wlr_scene_node_destroy(&output->fullscreen_background->node);
+	blacksway_scene_node_destroy(&output->fullscreen_background->node);
 
 	scene_node_disown_children(output->layers.tiling);
 	scene_node_disown_children(output->layers.fullscreen);
 
-	wlr_scene_node_destroy(&output->layers.shell_background->node);
-	wlr_scene_node_destroy(&output->layers.shell_bottom->node);
-	wlr_scene_node_destroy(&output->layers.tiling->node);
-	wlr_scene_node_destroy(&output->layers.fullscreen->node);
-	wlr_scene_node_destroy(&output->layers.shell_top->node);
-	wlr_scene_node_destroy(&output->layers.shell_overlay->node);
-	wlr_scene_node_destroy(&output->layers.session_lock->node);
+	blacksway_scene_node_destroy(&output->layers.shell_background->node);
+	blacksway_scene_node_destroy(&output->layers.shell_bottom->node);
+	if (output->layers.blur_layer) {
+		blacksway_scene_node_destroy(&output->layers.blur_layer->node);
+	}
+	blacksway_scene_node_destroy(&output->layers.tiling->node);
+	blacksway_scene_node_destroy(&output->layers.fullscreen->node);
+	blacksway_scene_node_destroy(&output->layers.shell_top->node);
+	blacksway_scene_node_destroy(&output->layers.shell_overlay->node);
+	blacksway_scene_node_destroy(&output->layers.session_lock->node);
 }
 
 struct sway_output *output_create(struct wlr_output *wlr_output) {
@@ -110,6 +113,13 @@ struct sway_output *output_create(struct wlr_output *wlr_output) {
 	bool failed = false;
 	output->layers.shell_background = alloc_scene_tree(root->staging, &failed);
 	output->layers.shell_bottom = alloc_scene_tree(root->staging, &failed);
+	// Initialize with size 0x0; arrange_output sets the real size.
+	output->layers.blur_layer =
+		blacksway_scene_optimized_blur_create(root->staging, 0, 0);
+	if (!output->layers.blur_layer) {
+		sway_log(SWAY_ERROR, "Unable to allocate an optimized blur layer");
+		failed = true;
+	}
 	output->layers.tiling = alloc_scene_tree(root->staging, &failed);
 	output->layers.fullscreen = alloc_scene_tree(root->staging, &failed);
 	output->layers.shell_top = alloc_scene_tree(root->staging, &failed);
@@ -117,7 +127,7 @@ struct sway_output *output_create(struct wlr_output *wlr_output) {
 	output->layers.session_lock = alloc_scene_tree(root->staging, &failed);
 
 	if (!failed) {
-		output->fullscreen_background = wlr_scene_rect_create(
+		output->fullscreen_background = blacksway_scene_rect_create(
 			output->layers.fullscreen, 0, 0, (float[4]){0.f, 0.f, 0.f, 1.f});
 
 		if (!output->fullscreen_background) {
@@ -128,7 +138,7 @@ struct sway_output *output_create(struct wlr_output *wlr_output) {
 
 	if (failed) {
 		destroy_scene_layers(output);
-		wlr_scene_output_destroy(output->scene_output);
+		blacksway_scene_output_destroy(output->scene_output);
 		free(output);
 		return NULL;
 	}

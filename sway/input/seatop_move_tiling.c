@@ -26,12 +26,12 @@ struct seatop_move_tiling_event {
 	bool threshold_reached;
 	bool split_target;
 	bool insert_after_target;
-	struct wlr_scene_rect *indicator_rect;
+	struct blacksway_scene_rect *indicator_rect;
 };
 
 static void handle_end(struct sway_seat *seat) {
 	struct seatop_move_tiling_event *e = seat->seatop_data;
-	wlr_scene_node_destroy(&e->indicator_rect->node);
+	blacksway_scene_node_destroy(&e->indicator_rect->node);
 	e->indicator_rect = NULL;
 }
 
@@ -53,7 +53,7 @@ static void handle_motion_prethreshold(struct sway_seat *seat) {
 
 	// If the threshold has been exceeded, start the actual drag
 	if ((cx - sx) * (cx - sx) + (cy - sy) * (cy - sy) > threshold) {
-		wlr_scene_node_set_enabled(&e->indicator_rect->node, true);
+		blacksway_scene_node_set_enabled(&e->indicator_rect->node, true);
 		e->threshold_reached = true;
 		cursor_set_image(seat->cursor, "grab", NULL);
 	}
@@ -153,8 +153,8 @@ static bool split_titlebar(struct sway_node *node, struct sway_container *avoid,
 }
 
 static void update_indicator(struct seatop_move_tiling_event *e, struct wlr_box *box) {
-	wlr_scene_node_set_position(&e->indicator_rect->node, box->x, box->y);
-	wlr_scene_rect_set_size(e->indicator_rect, box->width, box->height);
+	blacksway_scene_node_set_position(&e->indicator_rect->node, box->x, box->y);
+	blacksway_scene_rect_set_size(e->indicator_rect, box->width, box->height);
 }
 
 static void handle_motion_postthreshold(struct sway_seat *seat) {
@@ -459,7 +459,7 @@ void seatop_begin_move_tiling_threshold(struct sway_seat *seat,
 		indicator[2] * .5,
 		indicator[3] * .5,
 	};
-	e->indicator_rect = wlr_scene_rect_create(seat->scene_tree, 0, 0, color);
+	e->indicator_rect = blacksway_scene_rect_create(seat->scene_tree, 0, 0, color);
 	if (!e->indicator_rect) {
 		free(e);
 		return;

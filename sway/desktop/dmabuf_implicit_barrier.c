@@ -11,7 +11,7 @@
 #include "log.h"
 #include "sway/config.h"
 #include "sway/desktop/dmabuf_implicit_barrier.h"
-#include "sway/renderer_proxy.h"
+#include "sway/nvidia.h"
 #include "sway/server.h"
 
 struct sway_dmabuf_surface_watch {

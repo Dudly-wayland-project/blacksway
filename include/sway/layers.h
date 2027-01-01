@@ -14,20 +14,30 @@ struct sway_layer_surface {
 
 	bool mapped;
 
-	struct wlr_scene_tree *popups;
+	struct blacksway_scene_tree *popups;
 	struct sway_popup_desc desc;
 
 	struct sway_output *output;
 	struct wl_list link; // sway_output.layer_surfaces
 
-	struct wlr_scene_layer_surface_v1 *scene;
-	struct wlr_scene_tree *tree;
+	struct blacksway_scene_layer_surface_v1 *scene;
+	struct blacksway_scene_tree *tree;
 	struct wlr_layer_surface_v1 *layer_surface;
+
+	struct blacksway_scene_effect *effect;
+	struct blacksway_scene_blur *blur_node;
+	struct blacksway_scene_shadow *shadow_node;
+
+	bool blur_enabled;
+	bool blur_xray;
+	bool blur_ignore_transparent;
+	bool shadow_enabled;
+	int corner_radius;
 };
 
 struct sway_layer_popup {
 	struct wlr_xdg_popup *wlr_popup;
-	struct wlr_scene_tree *scene;
+	struct blacksway_scene_tree *scene;
 	struct sway_layer_surface *toplevel;
 
 	struct wl_listener destroy;
@@ -44,5 +54,14 @@ struct wlr_layer_surface_v1 *toplevel_layer_surface_from_surface(
 void arrange_layers(struct sway_output *output);
 
 void destroy_layers(struct sway_output *output);
+
+struct layer_criteria;
+struct blacksway_scene_buffer;
+
+void layer_apply_criteria(struct sway_layer_surface *surface,
+		struct layer_criteria *criteria);
+
+void layer_configure_surface_effects(struct sway_layer_surface *surface,
+		struct blacksway_scene_buffer *buffer);
 
 #endif

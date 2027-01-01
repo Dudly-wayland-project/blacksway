@@ -16,6 +16,8 @@
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_presentation_time.h>
 #include <wlr/types/wlr_compositor.h>
+#include <wlr/types/wlr_subcompositor.h>
+#include <blackswayfx/types/fx/clipped_region.h>
 #include <wlr/util/region.h>
 #include <wlr/util/transform.h>
 #include "config.h"
@@ -34,6 +36,7 @@
 #include "sway/tree/root.h"
 #include "sway/tree/view.h"
 #include "sway/tree/workspace.h"
+#include "sway/animation.h"
 
 #if WLR_HAS_DRM_BACKEND
 #include <wlr/backend/drm.h>
@@ -97,11 +100,11 @@ struct buffer_timer {
 };
 
 static int handle_buffer_timer(void *data) {
-	struct wlr_scene_surface *scene_surface = data;
+	struct blacksway_scene_surface *scene_surface = data;
 
 	struct timespec now;
 	clock_gettime(CLOCK_MONOTONIC, &now);
-	wlr_scene_surface_send_frame_done(scene_surface, &now);
+	blacksway_scene_surface_send_frame_done(scene_surface, &now);
 	return 0;
 }
 
@@ -114,8 +117,8 @@ static void handle_buffer_timer_destroy(struct wl_listener *listener,
 	free(timer);
 }
 
-static struct buffer_timer *buffer_timer_get_or_create(struct wlr_scene_surface *scene_surface) {
-	struct wlr_scene_buffer *buffer = scene_surface->buffer;
+static struct buffer_timer *buffer_timer_get_or_create(struct blacksway_scene_surface *scene_surface) {
+	struct blacksway_scene_buffer *buffer = scene_surface->buffer;
 
 	struct buffer_timer *timer =
 		scene_descriptor_try_get(&buffer->node, SWAY_SCENE_DESC_BUFFER_TIMER);
@@ -143,7 +146,7 @@ static struct buffer_timer *buffer_timer_get_or_create(struct wlr_scene_surface 
 	return timer;
 }
 
-static void send_frame_done_iterator(struct wlr_scene_buffer *buffer,
+static void send_frame_done_iterator(struct blacksway_scene_buffer *buffer,
 		int x, int y, void *user_data) {
 	struct send_frame_done_data *data = user_data;
 	struct sway_output *output = data->output;
@@ -153,12 +156,12 @@ static void send_frame_done_iterator(struct wlr_scene_buffer *buffer,
 		return;
 	}
 
-	struct wlr_scene_surface *scene_surface = wlr_scene_surface_try_from_buffer(buffer);
+	struct blacksway_scene_surface *scene_surface = blacksway_scene_surface_try_from_buffer(buffer);
 	if (scene_surface == NULL) {
 		return;
 	}
 
-	struct wlr_scene_node *current = &buffer->node;
+	struct blacksway_scene_node *current = &buffer->node;
 	while (true) {
 		struct sway_view *view = scene_descriptor_try_get(current,
 			SWAY_SCENE_DESC_VIEW);
@@ -186,12 +189,12 @@ static void send_frame_done_iterator(struct wlr_scene_buffer *buffer,
 	if (timer) {
 		wl_event_source_timer_update(timer->frame_done_timer, delay);
 	} else {
-		wlr_scene_surface_send_frame_done(scene_surface, &data->when);
+		blacksway_scene_surface_send_frame_done(scene_surface, &data->when);
 	}
 }
 
 static enum wlr_scale_filter_mode get_scale_filter(struct sway_output *output,
-		struct wlr_scene_buffer *buffer) {
+		struct blacksway_scene_buffer *buffer) {
 	// if we are scaling down, we should always choose linear
 	if (buffer->dst_width > 0 && buffer->dst_height > 0 && (
 			buffer->dst_width < buffer->WLR_PRIVATE.buffer_width ||
@@ -209,8 +212,13 @@ static enum wlr_scale_filter_mode get_scale_filter(struct sway_output *output,
 	}
 }
 
+static bool could_container_overlap(struct sway_container *con) {
+	return container_is_floating_or_child(con);
+}
+
 void output_configure_scene(struct sway_output *output,
-		struct wlr_scene_node *node, float opacity) {
+		struct blacksway_scene_node *node, bool has_titlebar,
+		struct sway_container *closest_con) {
 	if (!node->enabled) {
 		return;
 	}
@@ -218,19 +226,28 @@ void output_configure_scene(struct sway_output *output,
 	struct sway_container *con =
 		scene_descriptor_try_get(node, SWAY_SCENE_DESC_CONTAINER);
 	if (con) {
-		opacity = con->alpha;
+		closest_con = con;
+		enum sway_container_layout layout = con->current.layout;
+		has_titlebar |= con->current.border == B_NORMAL ||
+			layout == L_STACKED || layout == L_TABBED;
 	}
 
-	if (node->type == WLR_SCENE_NODE_BUFFER) {
-		struct wlr_scene_buffer *buffer = wlr_scene_buffer_from_node(node);
-		struct wlr_scene_surface *surface = wlr_scene_surface_try_from_buffer(buffer);
+	float opacity = closest_con ? closest_con->alpha : 1.0f;
 
+	if (node->type == BLACKSWAY_SCENE_NODE_BUFFER) {
+		struct blacksway_scene_buffer *buffer = blacksway_scene_buffer_from_node(node);
+		struct blacksway_scene_surface *surface = blacksway_scene_surface_try_from_buffer(buffer);
+
+		struct wlr_layer_surface_v1 *wlr_layer_surface = NULL;
 		if (surface) {
 			const struct wlr_alpha_modifier_surface_v1_state *alpha_modifier_state =
 				wlr_alpha_modifier_v1_get_surface_state(surface->surface);
 			if (alpha_modifier_state != NULL) {
 				opacity *= (float)alpha_modifier_state->multiplier;
 			}
+
+			wlr_layer_surface =
+				wlr_layer_surface_v1_try_from_wlr_surface(surface->surface);
 		}
 
 		// hack: don't call the scene setter because that will damage all outputs
@@ -240,12 +257,62 @@ void output_configure_scene(struct sway_output *output,
 			buffer->filter_mode = get_scale_filter(output, buffer);
 		}
 
-		wlr_scene_buffer_set_opacity(buffer, opacity);
-	} else if (node->type == WLR_SCENE_NODE_TREE) {
-		struct wlr_scene_tree *tree = wlr_scene_tree_from_node(node);
-		struct wlr_scene_node *node;
-		wl_list_for_each(node, &tree->children, link) {
-			output_configure_scene(output, node, opacity);
+		blacksway_scene_buffer_set_opacity(buffer, opacity);
+
+		if (wlr_layer_surface) {
+			layer_configure_surface_effects(wlr_layer_surface->data, buffer);
+			return;
+		}
+
+		bool is_saved = scene_descriptor_try_get(&buffer->node,
+			SWAY_SCENE_DESC_SAVED_BUFFER) != NULL;
+		// Only surface buffers and saved buffers get window corner radii;
+		// text/decoration buffers stay rectangular.
+		if (!surface && !is_saved) {
+			return;
+		}
+
+		if (!closest_con) {
+			if (!is_saved) {
+				blacksway_scene_buffer_set_corner_radii(buffer,
+					corner_radii_none());
+			}
+			return;
+		}
+
+		bool is_subsurface = surface && surface->surface &&
+			wlr_subsurface_try_from_wlr_surface(surface->surface) != NULL;
+		int corner_radius = container_has_corner_radius(closest_con) ?
+			closest_con->corner_radius : 0;
+		blacksway_scene_buffer_set_corner_radii(buffer,
+			has_titlebar && !is_subsurface ?
+				corner_radii_bottom(corner_radius) :
+				corner_radii_all(corner_radius));
+	} else if (node->type == BLACKSWAY_SCENE_NODE_BLUR && closest_con) {
+		struct blacksway_scene_blur *blur = blacksway_scene_blur_from_node(node);
+		bool should_optimize_blur =
+			config->blur_xray || !could_container_overlap(closest_con);
+		blacksway_scene_blur_set_should_only_blur_bottom_layer(blur,
+			should_optimize_blur);
+		blacksway_scene_blur_set_strength(blur, opacity);
+		blacksway_scene_node_set_enabled(node, closest_con->blur_enabled);
+		int corner_radius = container_has_corner_radius(closest_con) ?
+			closest_con->corner_radius : 0;
+		blacksway_scene_blur_set_corner_radii(blur, has_titlebar ?
+			corner_radii_bottom(corner_radius) :
+			corner_radii_all(corner_radius));
+	} else if (node->type == BLACKSWAY_SCENE_NODE_TREE) {
+		struct blacksway_scene_tree *tree = blacksway_scene_tree_from_node(node);
+		struct blacksway_scene_node *child;
+		wl_list_for_each(child, &tree->children, link) {
+			output_configure_scene(output, child, has_titlebar, closest_con);
+		}
+	} else if (node->type == BLACKSWAY_SCENE_NODE_EFFECT) {
+		struct blacksway_scene_effect *effect =
+			blacksway_scene_effect_from_node(node);
+		struct blacksway_scene_node *child;
+		wl_list_for_each(child, &effect->tree.children, link) {
+			output_configure_scene(output, child, has_titlebar, closest_con);
 		}
 	}
 }
@@ -275,20 +342,21 @@ static int output_repaint_timer_handler(void *data) {
 		return 0;
 	}
 
-	output_configure_scene(output, &root->root_scene->tree.node, 1.0f);
+	sway_animation_tick();
+	output_configure_scene(output, &root->root_scene->tree.node, false, NULL);
 
-	struct wlr_scene_output_state_options opts = {
+	struct blacksway_scene_output_state_options opts = {
 		.color_transform = output->color_transform,
 	};
 
-	struct wlr_scene_output *scene_output = output->scene_output;
-	if (!wlr_scene_output_needs_frame(scene_output)) {
+	struct blacksway_scene_output *scene_output = output->scene_output;
+	if (!blacksway_scene_output_needs_frame(scene_output)) {
 		return 0;
 	}
 
 	struct wlr_output_state pending;
 	wlr_output_state_init(&pending);
-	if (!wlr_scene_output_build_state(output->scene_output, &pending, &opts)) {
+	if (!blacksway_scene_output_build_state(output->scene_output, &pending, &opts)) {
 		wlr_output_state_finish(&pending);
 		return 0;
 	}
@@ -371,7 +439,7 @@ static void handle_frame(struct wl_listener *listener, void *user_data) {
 	clock_gettime(CLOCK_MONOTONIC, &data.when);
 	data.msec_until_refresh = msec_until_refresh;
 	data.output = output;
-	wlr_scene_output_for_each_buffer(output->scene_output, send_frame_done_iterator, &data);
+	blacksway_scene_output_for_each_buffer(output->scene_output, send_frame_done_iterator, &data);
 }
 
 void update_output_manager_config(struct sway_server *server) {
@@ -438,7 +506,7 @@ static void begin_destroy(struct sway_output *output) {
 
 	// Remove the scene_output first to ensure that the scene does not emit
 	// events for this output.
-	wlr_scene_output_destroy(output->scene_output);
+	blacksway_scene_output_destroy(output->scene_output);
 	output->scene_output = NULL;
 
 	if (output->enabled) {
@@ -562,8 +630,8 @@ void handle_new_output(struct wl_listener *listener, void *data) {
 
 	// Create the scene output here so we're not accidentally creating one for
 	// the fallback output
-	struct wlr_scene_output *scene_output =
-		wlr_scene_output_create(root->root_scene, wlr_output);
+	struct blacksway_scene_output *scene_output =
+		blacksway_scene_output_create(root->root_scene, wlr_output);
 	if (!scene_output) {
 		sway_log(SWAY_ERROR, "Failed to create a scene output");
 		return;
@@ -572,7 +640,7 @@ void handle_new_output(struct wl_listener *listener, void *data) {
 	struct sway_output *output = output_create(wlr_output);
 	if (!output) {
 		sway_log(SWAY_ERROR, "Failed to create a sway output");
-		wlr_scene_output_destroy(scene_output);
+		blacksway_scene_output_destroy(scene_output);
 		return;
 	}
 

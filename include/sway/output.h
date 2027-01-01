@@ -5,7 +5,7 @@
 #include <wayland-server-core.h>
 #include <wlr/types/wlr_damage_ring.h>
 #include <wlr/types/wlr_output.h>
-#include <wlr/types/wlr_scene.h>
+#include <blackswayfx/types/blacksway_scene.h>
 #include "config.h"
 #include "sway/tree/node.h"
 #include "sway/tree/view.h"
@@ -22,13 +22,15 @@ struct sway_output {
 	struct sway_node node;
 
 	struct {
-		struct wlr_scene_tree *shell_background;
-		struct wlr_scene_tree *shell_bottom;
-		struct wlr_scene_tree *tiling;
-		struct wlr_scene_tree *fullscreen;
-		struct wlr_scene_tree *shell_top;
-		struct wlr_scene_tree *shell_overlay;
-		struct wlr_scene_tree *session_lock;
+		struct blacksway_scene_tree *shell_background;
+		struct blacksway_scene_tree *shell_bottom;
+		// Used for optimized blur. Everything exclusively below gets blurred.
+		struct blacksway_scene_optimized_blur *blur_layer;
+		struct blacksway_scene_tree *tiling;
+		struct blacksway_scene_tree *fullscreen;
+		struct blacksway_scene_tree *shell_top;
+		struct blacksway_scene_tree *shell_overlay;
+		struct blacksway_scene_tree *session_lock;
 	} layers;
 
 	// when a container is fullscreen, in case the fullscreen surface is
@@ -36,10 +38,10 @@ struct sway_output {
 	// solid color in order to conform to the wayland protocol. This rect
 	// ensures that when looking through a surface, all that will be seen
 	// is black.
-	struct wlr_scene_rect *fullscreen_background;
+	struct blacksway_scene_rect *fullscreen_background;
 
 	struct wlr_output *wlr_output;
-	struct wlr_scene_output *scene_output;
+	struct blacksway_scene_output *scene_output;
 	struct sway_server *server;
 	struct wl_list link;
 
@@ -92,7 +94,8 @@ struct sway_output *output_get_in_direction(struct sway_output *reference,
 		enum wlr_direction direction);
 
 void output_configure_scene(struct sway_output *output,
-	struct wlr_scene_node *node, float opacity);
+	struct blacksway_scene_node *node, bool has_titlebar,
+	struct sway_container *closest_con);
 
 void output_add_workspace(struct sway_output *output,
 		struct sway_workspace *workspace);

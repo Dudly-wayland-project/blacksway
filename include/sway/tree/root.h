@@ -4,7 +4,7 @@
 #include <wayland-util.h>
 #include <wlr/config.h>
 #include <wlr/types/wlr_output_layout.h>
-#include <wlr/types/wlr_scene.h>
+#include <blackswayfx/types/blacksway_scene.h>
 #include <wlr/render/wlr_texture.h>
 #include "sway/tree/container.h"
 #include "sway/tree/node.h"
@@ -25,33 +25,36 @@ struct sway_root {
 	// 	- fullscreen stuff
 	// 	- seat stuff
 	// 	- ext_session_lock
-	struct wlr_scene *root_scene;
+	struct blacksway_scene *root_scene;
 
-	// since wlr_scene nodes can't be orphaned and must always
+	// since blacksway_scene nodes can't be orphaned and must always
 	// have a parent, use this staging scene_tree so that a
 	// node always have a valid parent. Nothing in this
 	// staging node will be visible.
-	struct wlr_scene_tree *staging;
+	struct blacksway_scene_tree *staging;
 
 	// tree containing all layers the compositor will render. Cursor handling
 	// will end up iterating this tree.
-	struct wlr_scene_tree *layer_tree;
+	struct blacksway_scene_tree *layer_tree;
 
 	struct {
-		struct wlr_scene_tree *shell_background;
-		struct wlr_scene_tree *shell_bottom;
-		struct wlr_scene_tree *tiling;
-		struct wlr_scene_tree *floating;
-		struct wlr_scene_tree *shell_top;
-		struct wlr_scene_tree *fullscreen;
-		struct wlr_scene_tree *fullscreen_global;
+		struct blacksway_scene_tree *shell_background;
+		struct blacksway_scene_tree *shell_bottom;
+		// Blur tree. Everything below this node can be optimized-blurred.
+		struct blacksway_scene_tree *blur_tree;
+		struct blacksway_scene_tree *tiling;
+		struct blacksway_scene_tree *floating;
+		struct blacksway_scene_tree *shell_top;
+		struct blacksway_scene_tree *fullscreen;
+		struct blacksway_scene_tree *fullscreen_global;
+		struct blacksway_scene_tree *animations;
 #if WLR_HAS_XWAYLAND
-		struct wlr_scene_tree *unmanaged;
+		struct blacksway_scene_tree *unmanaged;
 #endif
-		struct wlr_scene_tree *shell_overlay;
-		struct wlr_scene_tree *popup;
-		struct wlr_scene_tree *seat;
-		struct wlr_scene_tree *session_lock;
+		struct blacksway_scene_tree *shell_overlay;
+		struct blacksway_scene_tree *popup;
+		struct blacksway_scene_tree *seat;
+		struct blacksway_scene_tree *session_lock;
 	} layers;
 
 	// Includes disabled outputs
@@ -118,5 +121,11 @@ struct sway_container *root_find_container(
 		bool (*test)(struct sway_container *con, void *data), void *data);
 
 void root_get_box(struct sway_root *root, struct wlr_box *box);
+
+/**
+ * Apply global FX settings (currently blur data) to the root scene.
+ * Safe to call on reload; omitted settings are restored to their defaults.
+ */
+void root_apply_fx_config(void);
 
 #endif

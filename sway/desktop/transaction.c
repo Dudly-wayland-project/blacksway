@@ -3,7 +3,9 @@
 #include <string.h>
 #include <time.h>
 #include <wlr/types/wlr_buffer.h>
+#include <blackswayfx/types/fx/clipped_region.h>
 #include "sway/config.h"
+#include "sway/animation.h"
 #include "sway/scene_descriptor.h"
 #include "sway/desktop/idle_inhibit_v1.h"
 #include "sway/desktop/transaction.h"
@@ -258,12 +260,12 @@ static void arrange_title_bar(struct sway_container *con,
 	container_update(con);
 
 	bool has_title_bar = height > 0;
-	wlr_scene_node_set_enabled(&con->title_bar.tree->node, has_title_bar);
+	blacksway_scene_node_set_enabled(&con->title_bar.tree->node, has_title_bar);
 	if (!has_title_bar) {
 		return;
 	}
 
-	wlr_scene_node_set_position(&con->title_bar.tree->node, x, y);
+	blacksway_scene_node_set_position(&con->title_bar.tree->node, x, y);
 
 	con->title_width = width;
 	container_arrange_title_bar(con);
@@ -271,12 +273,12 @@ static void arrange_title_bar(struct sway_container *con,
 
 static void disable_container(struct sway_container *con) {
 	if (con->view) {
-		wlr_scene_node_reparent(&con->view->scene_tree->node, con->content_tree);
+		blacksway_scene_node_reparent(&con->view->scene_tree->node, con->content_tree);
 	} else {
 		for (int i = 0; i < con->current.children->length; i++) {
 			struct sway_container *child = con->current.children->items[i];
 
-			wlr_scene_node_reparent(&child->scene_tree->node, con->content_tree);
+			blacksway_scene_node_reparent(&child->scene_tree->node, con->content_tree);
 
 			disable_container(child);
 		}
@@ -287,7 +289,7 @@ static void arrange_container(struct sway_container *con,
 		int width, int height, bool title_bar, int gaps);
 
 static void arrange_children(enum sway_container_layout layout, list_t *children,
-		struct sway_container *active, struct wlr_scene_tree *content,
+		struct sway_container *active, struct blacksway_scene_tree *content,
 		int width, int height, int gaps) {
 	int title_bar_height = container_titlebar_height();
 
@@ -308,16 +310,23 @@ static void arrange_children(enum sway_container_layout layout, list_t *children
 
 			arrange_title_bar(child, title_offset, -title_bar_height,
 				next_title_offset - title_offset, title_bar_height);
-			wlr_scene_node_set_enabled(&child->border.tree->node, activated);
-			wlr_scene_node_set_enabled(&child->scene_tree->node, true);
-			wlr_scene_node_set_position(&child->scene_tree->node, 0, title_bar_height);
-			wlr_scene_node_reparent(&child->scene_tree->node, content);
+			blacksway_scene_node_set_enabled(&child->border.tree->node, activated);
+			blacksway_scene_node_set_enabled(&child->content_tree->node, activated);
+			blacksway_scene_node_set_enabled(&child->blur->node,
+				activated && child->blur_enabled);
+			blacksway_scene_node_set_enabled(&child->shadow->node, false);
+			blacksway_scene_node_set_enabled(&child->scene_tree->node, true);
+			blacksway_scene_node_set_position(&child->scene_tree->node, 0, title_bar_height);
+			blacksway_scene_node_reparent(&child->scene_tree->node, content);
 
 			int net_height = height - title_bar_height;
 			if (activated && width > 0 && net_height > 0) {
 				arrange_container(child, width, net_height, title_bar_height == 0, 0);
 			} else {
 				disable_container(child);
+				blacksway_scene_effect_set_size(child->effect, width,
+					net_height > 0 ? net_height : 0);
+				blacksway_scene_effect_autosize(child->effect);
 			}
 
 			title_offset = next_title_offset;
@@ -338,16 +347,23 @@ static void arrange_children(enum sway_container_layout layout, list_t *children
 			bool activated = child == active;
 
 			arrange_title_bar(child, 0, y - title_height, width, title_bar_height);
-			wlr_scene_node_set_enabled(&child->border.tree->node, activated);
-			wlr_scene_node_set_enabled(&child->scene_tree->node, true);
-			wlr_scene_node_set_position(&child->scene_tree->node, 0, title_height);
-			wlr_scene_node_reparent(&child->scene_tree->node, content);
+			blacksway_scene_node_set_enabled(&child->border.tree->node, activated);
+			blacksway_scene_node_set_enabled(&child->content_tree->node, activated);
+			blacksway_scene_node_set_enabled(&child->blur->node,
+				activated && child->blur_enabled);
+			blacksway_scene_node_set_enabled(&child->shadow->node, false);
+			blacksway_scene_node_set_enabled(&child->scene_tree->node, true);
+			blacksway_scene_node_set_position(&child->scene_tree->node, 0, title_height);
+			blacksway_scene_node_reparent(&child->scene_tree->node, content);
 
 			int net_height = height - title_height;
 			if (activated && width > 0 && net_height > 0) {
 				arrange_container(child, width, net_height, title_bar_height == 0, 0);
 			} else {
 				disable_container(child);
+				blacksway_scene_effect_set_size(child->effect, width,
+					net_height > 0 ? net_height : 0);
+				blacksway_scene_effect_autosize(child->effect);
 			}
 
 			y += title_bar_height;
@@ -358,9 +374,12 @@ static void arrange_children(enum sway_container_layout layout, list_t *children
 			struct sway_container *child = children->items[i];
 			int cheight = child->current.height;
 
-			wlr_scene_node_set_enabled(&child->border.tree->node, true);
-			wlr_scene_node_set_position(&child->scene_tree->node, 0, off);
-			wlr_scene_node_reparent(&child->scene_tree->node, content);
+			blacksway_scene_node_set_enabled(&child->border.tree->node, true);
+			blacksway_scene_node_set_enabled(&child->content_tree->node, true);
+			blacksway_scene_node_set_enabled(&child->blur->node,
+				child->blur_enabled);
+			blacksway_scene_node_set_position(&child->scene_tree->node, 0, off);
+			blacksway_scene_node_reparent(&child->scene_tree->node, content);
 			if (width > 0 && cheight > 0) {
 				arrange_container(child, width, cheight, true, gaps);
 				off += cheight + gaps;
@@ -374,9 +393,12 @@ static void arrange_children(enum sway_container_layout layout, list_t *children
 			struct sway_container *child = children->items[i];
 			int cwidth = child->current.width;
 
-			wlr_scene_node_set_enabled(&child->border.tree->node, true);
-			wlr_scene_node_set_position(&child->scene_tree->node, off, 0);
-			wlr_scene_node_reparent(&child->scene_tree->node, content);
+			blacksway_scene_node_set_enabled(&child->border.tree->node, true);
+			blacksway_scene_node_set_enabled(&child->content_tree->node, true);
+			blacksway_scene_node_set_enabled(&child->blur->node,
+				child->blur_enabled);
+			blacksway_scene_node_set_position(&child->scene_tree->node, off, 0);
+			blacksway_scene_node_reparent(&child->scene_tree->node, content);
 			if (cwidth > 0 && height > 0) {
 				arrange_container(child, cwidth, height, true, gaps);
 				off += cwidth + gaps;
@@ -393,34 +415,72 @@ static void arrange_container(struct sway_container *con,
 		int width, int height, bool title_bar, int gaps) {
 	// this container might have previously been in the scratchpad,
 	// make sure it's enabled for viewing
-	wlr_scene_node_set_enabled(&con->scene_tree->node, true);
+	blacksway_scene_node_set_enabled(&con->scene_tree->node, true);
+
+	bool has_corner_radius = container_has_corner_radius(con);
+	bool show_shadow = con->view && container_has_shadow(con);
+	blacksway_scene_node_set_enabled(&con->shadow->node, show_shadow);
+
+	if (show_shadow) {
+		int shadow_radius = has_corner_radius ?
+			con->corner_radius + con->current.border_thickness : 0;
+		float sigma = (float)config->shadow_blur_radius;
+		int shadow_x = (int)config->shadow_offset_x - (int)sigma;
+		int shadow_y = (int)config->shadow_offset_y - (int)sigma;
+
+		blacksway_scene_shadow_set_size(con->shadow,
+			MAX(0, width + (int)(sigma * 2)),
+			MAX(0, height + (int)(sigma * 2)));
+		blacksway_scene_node_set_position(&con->shadow->node,
+			shadow_x, shadow_y);
+		blacksway_scene_shadow_set_clipped_region(con->shadow,
+			(struct clipped_region) {
+			.corners = corner_radii_all(shadow_radius),
+			.area = {
+				.x = (int)sigma - (int)config->shadow_offset_x,
+				.y = (int)sigma - (int)config->shadow_offset_y,
+				.width = width,
+				height = height,
+			},
+		});
+		blacksway_scene_shadow_set_blur_sigma(con->shadow, sigma);
+		blacksway_scene_shadow_set_corner_radius(con->shadow,
+			shadow_radius);
+	}
 
 	if (con->view) {
+		int corner_radius = has_corner_radius ? con->corner_radius : 0;
+		int vert_border_offset = corner_radius;
 		int border_top = container_titlebar_height();
 		int border_width = con->current.border_thickness;
 
 		if (title_bar && con->current.border != B_NORMAL) {
-			wlr_scene_node_set_enabled(&con->title_bar.tree->node, false);
-			wlr_scene_node_set_enabled(&con->border.top->node, true);
+			blacksway_scene_node_set_enabled(&con->title_bar.tree->node, false);
+			blacksway_scene_node_set_enabled(&con->border.top->node, true);
 		} else {
-			wlr_scene_node_set_enabled(&con->border.top->node, false);
+			blacksway_scene_node_set_enabled(&con->border.top->node, false);
 		}
 
 		if (con->current.border == B_NORMAL) {
+			vert_border_offset = 0;
 			if (title_bar) {
 				arrange_title_bar(con, 0, 0, width, border_top);
 			} else {
 				border_top = 0;
-				// should be handled by the parent container
 			}
 		} else if (con->current.border == B_PIXEL) {
 			container_update(con);
-			border_top = title_bar && con->current.border_top ? border_width : 0;
+			border_top = title_bar && con->current.border_top ?
+				border_width : 0;
+			if (!title_bar && !con->current.border_top) {
+				vert_border_offset = 0;
+			}
 		} else if (con->current.border == B_NONE) {
 			container_update(con);
 			border_top = 0;
 			border_width = 0;
 		} else if (con->current.border == B_CSD) {
+			container_update(con);
 			border_top = 0;
 			border_width = 0;
 		} else {
@@ -430,44 +490,115 @@ static void arrange_container(struct sway_container *con,
 		int border_bottom = con->current.border_bottom ? border_width : 0;
 		int border_left = con->current.border_left ? border_width : 0;
 		int border_right = con->current.border_right ? border_width : 0;
-		int vert_border_height = MAX(0, height - border_top - border_bottom);
+		int vert_border_height = MAX(0, height - border_top - border_bottom -
+			vert_border_offset - corner_radius);
 
-		wlr_scene_rect_set_size(con->border.top, width, border_top);
-		wlr_scene_rect_set_size(con->border.bottom, width, border_bottom);
-		wlr_scene_rect_set_size(con->border.left,
+		blacksway_scene_rect_set_size(con->border.left,
 			border_left, vert_border_height);
-		wlr_scene_rect_set_size(con->border.right,
+		blacksway_scene_rect_set_size(con->border.right,
 			border_right, vert_border_height);
 
-		wlr_scene_node_set_position(&con->border.top->node, 0, 0);
-		wlr_scene_node_set_position(&con->border.bottom->node,
-			0, height - border_bottom);
-		wlr_scene_node_set_position(&con->border.left->node,
-			0, border_top);
-		wlr_scene_node_set_position(&con->border.right->node,
-			width - border_right, border_top);
+		if (border_top) {
+			blacksway_scene_rect_set_size(con->border.top,
+				width, border_top + corner_radius);
+			blacksway_scene_rect_set_corner_radii(con->border.top,
+				corner_radii_top(!has_corner_radius ? 0 :
+					corner_radius + border_width));
+			blacksway_scene_rect_set_clipped_region(con->border.top,
+				(struct clipped_region) {
+				.corners = corner_radii_top(corner_radius),
+				.area = {
+					.x = border_width,
+					.y = border_width,
+					.width = MAX(0, width - 2 * border_width),
+					.height = border_top + corner_radius,
+				},
+			});
+		} else {
+			blacksway_scene_rect_set_size(con->border.top, 0, 0);
+			blacksway_scene_rect_set_corner_radii(con->border.top,
+				corner_radii_none());
+			blacksway_scene_rect_set_clipped_region(con->border.top,
+				clipped_region_get_default());
+		}
+
+		if (border_bottom) {
+			blacksway_scene_rect_set_size(con->border.bottom,
+				width, border_bottom + corner_radius);
+			blacksway_scene_rect_set_corner_radii(con->border.bottom,
+				corner_radii_bottom(!has_corner_radius ? 0 :
+					corner_radius + border_width));
+			blacksway_scene_rect_set_clipped_region(con->border.bottom,
+				(struct clipped_region) {
+				.corners = corner_radii_bottom(corner_radius),
+				.area = {
+					.x = border_width,
+					.y = -1,
+					.width = MAX(0, width - 2 * border_width),
+					.height = border_bottom - border_width +
+						corner_radius + 1,
+				},
+			});
+		} else {
+			blacksway_scene_rect_set_size(con->border.bottom, 0, 0);
+			blacksway_scene_rect_set_corner_radii(con->border.bottom,
+				corner_radii_none());
+			blacksway_scene_rect_set_clipped_region(con->border.bottom,
+				clipped_region_get_default());
+		}
+
+		blacksway_scene_node_set_position(&con->border.top->node, 0, 0);
+		blacksway_scene_node_set_position(&con->border.bottom->node,
+			0, height - border_bottom - corner_radius);
+		blacksway_scene_node_set_position(&con->border.left->node,
+			0, border_top + vert_border_offset);
+		blacksway_scene_node_set_position(&con->border.right->node,
+			width - border_right, border_top + vert_border_offset);
+
+		int content_width = MAX(0, width - border_left - border_right);
+		int content_height = MAX(0, height - border_top - border_bottom);
+		blacksway_scene_node_set_enabled(&con->content_tree->node, true);
+
+		blacksway_scene_node_set_enabled(&con->blur->node,
+			con->blur_enabled);
+		blacksway_scene_node_set_position(&con->blur->node,
+			border_left, border_top);
+		blacksway_scene_blur_set_size(con->blur,
+			content_width, content_height);
 
 		// make sure to reparent, it's possible that the client just came out of
 		// fullscreen mode where the parent of the surface is not the container
-		wlr_scene_node_reparent(&con->view->scene_tree->node, con->content_tree);
-		wlr_scene_node_set_position(&con->view->scene_tree->node,
+		blacksway_scene_node_reparent(&con->view->scene_tree->node,
+			con->content_tree);
+		blacksway_scene_node_set_position(&con->view->scene_tree->node,
 			border_left, border_top);
 
 		// the output handler for the view wants to detect events for the entire
 		// container so give it negative coordinates to move it back over the
 		// decorations
-		wlr_scene_node_set_position(&con->view->output_handler->node,
+		blacksway_scene_node_set_position(&con->view->output_handler->node,
 			-border_left, -border_top);
-		wlr_scene_buffer_set_dest_size(con->view->output_handler, width, height);
+		blacksway_scene_buffer_set_dest_size(con->view->output_handler,
+			width, height);
+
+		blacksway_scene_effect_set_size(con->effect, width, height);
+		blacksway_scene_effect_autosize(con->effect);
+		sway_animation_container_arranged(con, width, height);
 	} else {
+		// Non-view containers do not have content to blur.
+		blacksway_scene_node_set_enabled(&con->blur->node, false);
+
 		// make sure to disable the title bar if the parent is not managing it
 		if (title_bar) {
-			wlr_scene_node_set_enabled(&con->title_bar.tree->node, false);
+			blacksway_scene_node_set_enabled(&con->title_bar.tree->node, false);
 		}
 
 		arrange_children(con->current.layout, con->current.children,
 			con->current.focused_inactive_child, con->content_tree,
 			width, height, gaps);
+		blacksway_scene_effect_set_size(con->effect, width, height);
+		blacksway_scene_effect_autosize(con->effect);
+		sway_animation_container_arranged(con, width, height);
 	}
 }
 
@@ -489,34 +620,34 @@ static int container_get_gaps(struct sway_container *con) {
 	return ws->gaps_inner;
 }
 
-static void arrange_fullscreen(struct wlr_scene_tree *tree,
+static void arrange_fullscreen(struct blacksway_scene_tree *tree,
 		struct sway_container *fs, struct sway_workspace *ws,
 		int width, int height) {
-	struct wlr_scene_node *fs_node;
+	struct blacksway_scene_node *fs_node;
 	if (fs->view) {
 		fs_node = &fs->view->scene_tree->node;
 
 		// if we only care about the view, disable any decorations
-		wlr_scene_node_set_enabled(&fs->scene_tree->node, false);
+		blacksway_scene_node_set_enabled(&fs->scene_tree->node, false);
 
 		// reconfigure the output handler (for foreign toplevel) to cover the
 		// view without container decorations
-		wlr_scene_node_set_position(&fs->view->output_handler->node, 0, 0);
-		wlr_scene_buffer_set_dest_size(fs->view->output_handler, width, height);
+		blacksway_scene_node_set_position(&fs->view->output_handler->node, 0, 0);
+		blacksway_scene_buffer_set_dest_size(fs->view->output_handler, width, height);
 	} else {
 		fs_node = &fs->scene_tree->node;
 		arrange_container(fs, width, height, true, container_get_gaps(fs));
 	}
 
-	wlr_scene_node_reparent(fs_node, tree);
-	wlr_scene_node_lower_to_bottom(fs_node);
-	wlr_scene_node_set_position(fs_node, 0, 0);
+	blacksway_scene_node_reparent(fs_node, tree);
+	blacksway_scene_node_lower_to_bottom(fs_node);
+	blacksway_scene_node_set_position(fs_node, 0, 0);
 }
 
 static void arrange_workspace_floating(struct sway_workspace *ws) {
 	for (int i = 0; i < ws->current.floating->length; i++) {
 		struct sway_container *floater = ws->current.floating->items[i];
-		struct wlr_scene_tree *layer = root->layers.floating;
+		struct blacksway_scene_tree *layer = root->layers.floating;
 
 		if (floater->current.fullscreen_mode != FULLSCREEN_NONE) {
 			continue;
@@ -538,11 +669,12 @@ static void arrange_workspace_floating(struct sway_workspace *ws) {
 			}
 		}
 
-		wlr_scene_node_reparent(&floater->scene_tree->node, layer);
-		wlr_scene_node_set_position(&floater->scene_tree->node,
+		blacksway_scene_node_reparent(&floater->scene_tree->node, layer);
+		blacksway_scene_node_set_position(&floater->scene_tree->node,
 			floater->current.x, floater->current.y);
-		wlr_scene_node_set_enabled(&floater->scene_tree->node, true);
-		wlr_scene_node_set_enabled(&floater->border.tree->node, true);
+		blacksway_scene_node_set_enabled(&floater->scene_tree->node, true);
+		blacksway_scene_node_set_enabled(&floater->border.tree->node, true);
+		blacksway_scene_node_set_enabled(&floater->content_tree->node, true);
 
 		arrange_container(floater, floater->current.width, floater->current.height,
 			true, ws->gaps_inner);
@@ -563,15 +695,15 @@ static void disable_workspace(struct sway_workspace *ws) {
 	for (int i = 0; i < ws->current.tiling->length; i++) {
 		struct sway_container *child = ws->current.tiling->items[i];
 
-		wlr_scene_node_reparent(&child->scene_tree->node, ws->layers.tiling);
+		blacksway_scene_node_reparent(&child->scene_tree->node, ws->layers.tiling);
 		disable_container(child);
 	}
 
 	for (int i = 0; i < ws->current.floating->length; i++) {
 		struct sway_container *floater = ws->current.floating->items[i];
-		wlr_scene_node_reparent(&floater->scene_tree->node, root->layers.floating);
+		blacksway_scene_node_reparent(&floater->scene_tree->node, root->layers.floating);
 		disable_container(floater);
-		wlr_scene_node_set_enabled(&floater->scene_tree->node, false);
+		blacksway_scene_node_set_enabled(&floater->scene_tree->node, false);
 	}
 }
 
@@ -581,28 +713,34 @@ static void arrange_output(struct sway_output *output, int width, int height) {
 
 		bool activated = output->current.active_workspace == child && output->wlr_output->enabled;
 
-		wlr_scene_node_reparent(&child->layers.tiling->node, output->layers.tiling);
-		wlr_scene_node_reparent(&child->layers.fullscreen->node, output->layers.fullscreen);
+		blacksway_scene_node_reparent(&child->layers.tiling->node, output->layers.tiling);
+		blacksway_scene_node_reparent(&child->layers.fullscreen->node, output->layers.fullscreen);
 
 		for (int i = 0; i < child->current.floating->length; i++) {
 			struct sway_container *floater = child->current.floating->items[i];
-			wlr_scene_node_reparent(&floater->scene_tree->node, root->layers.floating);
-			wlr_scene_node_set_enabled(&floater->scene_tree->node, activated);
+			blacksway_scene_node_reparent(&floater->scene_tree->node, root->layers.floating);
+			blacksway_scene_node_set_enabled(&floater->scene_tree->node, activated);
 		}
 
 		if (activated) {
 			struct sway_container *fs = child->current.fullscreen;
-			wlr_scene_node_set_enabled(&child->layers.tiling->node, !fs);
-			wlr_scene_node_set_enabled(&child->layers.fullscreen->node, fs);
+			blacksway_scene_node_set_enabled(&child->layers.tiling->node, !fs);
+			blacksway_scene_node_set_enabled(&child->layers.fullscreen->node, fs);
 
-			wlr_scene_node_set_enabled(&output->layers.shell_background->node, !fs);
-			wlr_scene_node_set_enabled(&output->layers.shell_bottom->node, !fs);
-			wlr_scene_node_set_enabled(&output->layers.fullscreen->node, fs);
+			blacksway_scene_node_set_enabled(&output->layers.shell_background->node, !fs);
+			blacksway_scene_node_set_enabled(&output->layers.shell_bottom->node, !fs);
+			bool blur_was_enabled = output->layers.blur_layer->node.enabled;
+			blacksway_scene_node_set_enabled(&output->layers.blur_layer->node, !fs);
+			if (!fs && !blur_was_enabled) {
+				blacksway_scene_optimized_blur_mark_dirty(
+					output->layers.blur_layer);
+			}
+			blacksway_scene_node_set_enabled(&output->layers.fullscreen->node, fs);
 
 			if (fs) {
 				disable_workspace(child);
 
-				wlr_scene_rect_set_size(output->fullscreen_background, width, height);
+				blacksway_scene_rect_set_size(output->fullscreen_background, width, height);
 
 				arrange_workspace_floating(child);
 				arrange_fullscreen(child->layers.fullscreen, fs, child,
@@ -611,7 +749,7 @@ static void arrange_output(struct sway_output *output, int width, int height) {
 				struct wlr_box *area = &output->usable_area;
 				struct side_gaps *gaps = &child->current_gaps;
 
-				wlr_scene_node_set_position(&child->layers.tiling->node,
+				blacksway_scene_node_set_position(&child->layers.tiling->node,
 					gaps->left + area->x, gaps->top + area->y);
 
 				arrange_workspace_tiling(child,
@@ -620,24 +758,29 @@ static void arrange_output(struct sway_output *output, int width, int height) {
 				arrange_workspace_floating(child);
 			}
 		} else {
-			wlr_scene_node_set_enabled(&child->layers.tiling->node, false);
-			wlr_scene_node_set_enabled(&child->layers.fullscreen->node, false);
+			blacksway_scene_node_set_enabled(&child->layers.tiling->node, false);
+			blacksway_scene_node_set_enabled(&child->layers.fullscreen->node, false);
 
 			disable_workspace(child);
 		}
 	}
 }
 
-void arrange_popups(struct wlr_scene_tree *popups) {
-	struct wlr_scene_node *node;
+void arrange_popups(struct blacksway_scene_tree *popups) {
+	struct blacksway_scene_node *node;
 	wl_list_for_each(node, &popups->children, link) {
 		struct sway_popup_desc *popup = scene_descriptor_try_get(node,
 			SWAY_SCENE_DESC_POPUP);
 
 		if (popup) {
 			int lx, ly;
-			wlr_scene_node_coords(popup->relative, &lx, &ly);
-			wlr_scene_node_set_position(node, lx, ly);
+			blacksway_scene_node_coords(popup->relative, &lx, &ly);
+			blacksway_scene_node_set_position(node, lx, ly);
+			if (popup->view && popup->view->container &&
+					popup->view->container->effect) {
+				blacksway_scene_effect_update_extra(
+					popup->view->container->effect, node);
+			}
 		}
 	}
 }
@@ -645,19 +788,20 @@ void arrange_popups(struct wlr_scene_tree *popups) {
 static void arrange_root(struct sway_root *root) {
 	struct sway_container *fs = root->fullscreen_global;
 
-	wlr_scene_node_set_enabled(&root->layers.shell_background->node, !fs);
-	wlr_scene_node_set_enabled(&root->layers.shell_bottom->node, !fs);
-	wlr_scene_node_set_enabled(&root->layers.tiling->node, !fs);
-	wlr_scene_node_set_enabled(&root->layers.floating->node, !fs);
-	wlr_scene_node_set_enabled(&root->layers.shell_top->node, !fs);
-	wlr_scene_node_set_enabled(&root->layers.fullscreen->node, !fs);
+	blacksway_scene_node_set_enabled(&root->layers.shell_background->node, !fs);
+	blacksway_scene_node_set_enabled(&root->layers.shell_bottom->node, !fs);
+	blacksway_scene_node_set_enabled(&root->layers.blur_tree->node, !fs);
+	blacksway_scene_node_set_enabled(&root->layers.tiling->node, !fs);
+	blacksway_scene_node_set_enabled(&root->layers.floating->node, !fs);
+	blacksway_scene_node_set_enabled(&root->layers.shell_top->node, !fs);
+	blacksway_scene_node_set_enabled(&root->layers.fullscreen->node, !fs);
 
 	// hide all contents in the scratchpad
 	for (int i = 0; i < root->scratchpad->length; i++) {
 		struct sway_container *con = root->scratchpad->items[i];
 
 		disable_container(con);
-		wlr_scene_node_set_enabled(&con->scene_tree->node, false);
+		blacksway_scene_node_set_enabled(&con->scene_tree->node, false);
 	}
 
 	if (fs) {
@@ -665,7 +809,7 @@ static void arrange_root(struct sway_root *root) {
 			struct sway_output *output = root->outputs->items[i];
 			struct sway_workspace *ws = output->current.active_workspace;
 
-			wlr_scene_output_set_position(output->scene_output, output->lx, output->ly);
+			blacksway_scene_output_set_position(output->scene_output, output->lx, output->ly);
 
 			// disable all workspaces to get to a known state
 			for (int j = 0; j < output->current.workspaces->length; j++) {
@@ -685,23 +829,25 @@ static void arrange_root(struct sway_root *root) {
 		for (int i = 0; i < root->outputs->length; i++) {
 			struct sway_output *output = root->outputs->items[i];
 
-			wlr_scene_output_set_position(output->scene_output, output->lx, output->ly);
+			blacksway_scene_output_set_position(output->scene_output, output->lx, output->ly);
 
-			wlr_scene_node_reparent(&output->layers.shell_background->node, root->layers.shell_background);
-			wlr_scene_node_reparent(&output->layers.shell_bottom->node, root->layers.shell_bottom);
-			wlr_scene_node_reparent(&output->layers.tiling->node, root->layers.tiling);
-			wlr_scene_node_reparent(&output->layers.shell_top->node, root->layers.shell_top);
-			wlr_scene_node_reparent(&output->layers.shell_overlay->node, root->layers.shell_overlay);
-			wlr_scene_node_reparent(&output->layers.fullscreen->node, root->layers.fullscreen);
-			wlr_scene_node_reparent(&output->layers.session_lock->node, root->layers.session_lock);
+			blacksway_scene_node_reparent(&output->layers.shell_background->node, root->layers.shell_background);
+			blacksway_scene_node_reparent(&output->layers.shell_bottom->node, root->layers.shell_bottom);
+			blacksway_scene_node_reparent(&output->layers.blur_layer->node, root->layers.blur_tree);
+			blacksway_scene_node_reparent(&output->layers.tiling->node, root->layers.tiling);
+			blacksway_scene_node_reparent(&output->layers.shell_top->node, root->layers.shell_top);
+			blacksway_scene_node_reparent(&output->layers.shell_overlay->node, root->layers.shell_overlay);
+			blacksway_scene_node_reparent(&output->layers.fullscreen->node, root->layers.fullscreen);
+			blacksway_scene_node_reparent(&output->layers.session_lock->node, root->layers.session_lock);
 
-			wlr_scene_node_set_position(&output->layers.shell_background->node, output->lx, output->ly);
-			wlr_scene_node_set_position(&output->layers.shell_bottom->node, output->lx, output->ly);
-			wlr_scene_node_set_position(&output->layers.tiling->node, output->lx, output->ly);
-			wlr_scene_node_set_position(&output->layers.fullscreen->node, output->lx, output->ly);
-			wlr_scene_node_set_position(&output->layers.shell_top->node, output->lx, output->ly);
-			wlr_scene_node_set_position(&output->layers.shell_overlay->node, output->lx, output->ly);
-			wlr_scene_node_set_position(&output->layers.session_lock->node, output->lx, output->ly);
+			blacksway_scene_node_set_position(&output->layers.shell_background->node, output->lx, output->ly);
+			blacksway_scene_node_set_position(&output->layers.shell_bottom->node, output->lx, output->ly);
+			blacksway_scene_node_set_position(&output->layers.blur_layer->node, output->lx, output->ly);
+			blacksway_scene_node_set_position(&output->layers.tiling->node, output->lx, output->ly);
+			blacksway_scene_node_set_position(&output->layers.fullscreen->node, output->lx, output->ly);
+			blacksway_scene_node_set_position(&output->layers.shell_top->node, output->lx, output->ly);
+			blacksway_scene_node_set_position(&output->layers.shell_overlay->node, output->lx, output->ly);
+			blacksway_scene_node_set_position(&output->layers.session_lock->node, output->lx, output->ly);
 
 			arrange_output(output, output->width, output->height);
 		}

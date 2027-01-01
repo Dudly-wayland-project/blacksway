@@ -39,11 +39,11 @@
 struct sway_node *node_at_coords(
 		struct sway_seat *seat, double lx, double ly,
 		struct wlr_surface **surface, double *sx, double *sy) {
-	struct wlr_scene_node *scene_node = NULL;
+	struct blacksway_scene_node *scene_node = NULL;
 
-	struct wlr_scene_node *node;
+	struct blacksway_scene_node *node;
 	wl_list_for_each_reverse(node, &root->layer_tree->children, link) {
-		struct wlr_scene_tree *layer = wlr_scene_tree_from_node(node);
+		struct blacksway_scene_tree *layer = blacksway_scene_tree_from_node(node);
 
 		bool non_interactive = scene_descriptor_try_get(&layer->node,
 			SWAY_SCENE_DESC_NON_INTERACTIVE);
@@ -51,7 +51,7 @@ struct sway_node *node_at_coords(
 			continue;
 		}
 
-		scene_node = wlr_scene_node_at(&layer->node, lx, ly, sx, sy);
+		scene_node = blacksway_scene_node_at(&layer->node, lx, ly, sx, sy);
 		if (scene_node) {
 			break;
 		}
@@ -59,11 +59,11 @@ struct sway_node *node_at_coords(
 
 	if (scene_node) {
 		// determine what wlr_surface we clicked on
-		if (scene_node->type == WLR_SCENE_NODE_BUFFER) {
-			struct wlr_scene_buffer *scene_buffer =
-				wlr_scene_buffer_from_node(scene_node);
-			struct wlr_scene_surface *scene_surface =
-				wlr_scene_surface_try_from_buffer(scene_buffer);
+		if (scene_node->type == BLACKSWAY_SCENE_NODE_BUFFER) {
+			struct blacksway_scene_buffer *scene_buffer =
+				blacksway_scene_buffer_from_node(scene_node);
+			struct blacksway_scene_surface *scene_surface =
+				blacksway_scene_surface_try_from_buffer(scene_buffer);
 
 			if (scene_surface) {
 				*surface = scene_surface->surface;
@@ -71,7 +71,7 @@ struct sway_node *node_at_coords(
 		}
 
 		// determine what container we clicked on
-		struct wlr_scene_node *current = scene_node;
+		struct blacksway_scene_node *current = scene_node;
 		while (true) {
 			struct sway_container *con = scene_descriptor_try_get(current,
 				SWAY_SCENE_DESC_CONTAINER);

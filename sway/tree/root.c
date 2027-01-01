@@ -2,7 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <wlr/types/wlr_output_layout.h>
-#include <wlr/types/wlr_scene.h>
+#include <blackswayfx/types/blacksway_scene.h>
 #include <wlr/util/transform.h>
 #include "sway/desktop/transaction.h"
 #include "sway/input/seat.h"
@@ -13,6 +13,7 @@
 #include "sway/tree/container.h"
 #include "sway/tree/root.h"
 #include "sway/tree/workspace.h"
+#include "sway/animation.h"
 #include "list.h"
 #include "log.h"
 #include "util.h"
@@ -26,7 +27,7 @@ struct sway_root *root_create(struct wl_display *wl_display) {
 		return NULL;
 	}
 
-	struct wlr_scene *root_scene = wlr_scene_create();
+	struct blacksway_scene *root_scene = blacksway_scene_create();
 	if (!root_scene) {
 		sway_log(SWAY_ERROR, "Unable to allocate root scene node");
 		free(root);
@@ -42,11 +43,13 @@ struct sway_root *root_create(struct wl_display *wl_display) {
 
 	root->layers.shell_background = alloc_scene_tree(root->layer_tree, &failed);
 	root->layers.shell_bottom = alloc_scene_tree(root->layer_tree, &failed);
+	root->layers.blur_tree = alloc_scene_tree(root->layer_tree, &failed);
 	root->layers.tiling = alloc_scene_tree(root->layer_tree, &failed);
 	root->layers.floating = alloc_scene_tree(root->layer_tree, &failed);
 	root->layers.shell_top = alloc_scene_tree(root->layer_tree, &failed);
 	root->layers.fullscreen = alloc_scene_tree(root->layer_tree, &failed);
 	root->layers.fullscreen_global = alloc_scene_tree(root->layer_tree, &failed);
+	root->layers.animations = alloc_scene_tree(root->layer_tree, &failed);
 #if WLR_HAS_XWAYLAND
 	root->layers.unmanaged = alloc_scene_tree(root->layer_tree, &failed);
 #endif
@@ -61,12 +64,12 @@ struct sway_root *root_create(struct wl_display *wl_display) {
 	}
 
 	if (failed) {
-		wlr_scene_node_destroy(&root_scene->tree.node);
+		blacksway_scene_node_destroy(&root_scene->tree.node);
 		free(root);
 		return NULL;
 	}
 
-	wlr_scene_node_set_enabled(&root->staging->node, false);
+	blacksway_scene_node_set_enabled(&root->staging->node, false);
 
 	root->output_layout = wlr_output_layout_create(wl_display);
 	wl_list_init(&root->all_outputs);
@@ -74,15 +77,17 @@ struct sway_root *root_create(struct wl_display *wl_display) {
 	root->outputs = create_list();
 	root->non_desktop_outputs = create_list();
 	root->scratchpad = create_list();
+	sway_animation_init();
 
 	return root;
 }
 
 void root_destroy(struct sway_root *root) {
+	sway_animation_finish();
 	list_free(root->scratchpad);
 	list_free(root->non_desktop_outputs);
 	list_free(root->outputs);
-	wlr_scene_node_destroy(&root->root_scene->tree.node);
+	blacksway_scene_node_destroy(&root->root_scene->tree.node);
 	free(root);
 }
 
@@ -194,6 +199,7 @@ void root_scratchpad_show(struct sway_container *con) {
 	}
 	set_container_transform(new_ws, con);
 
+	sway_animation_start_scratchpad_show(con);
 	arrange_workspace(new_ws);
 	seat_set_focus(seat, seat_get_focus_inactive(seat, &con->node));
 	if (old_ws) {
@@ -219,6 +225,7 @@ void root_scratchpad_hide(struct sway_container *con) {
 	}
 
 	set_container_transform(con->pending.workspace, con);
+	sway_animation_start_scratchpad_hide(con);
 
 	disable_fullscreen(con, NULL);
 	container_for_each_child(con, disable_fullscreen, NULL);
@@ -318,6 +325,16 @@ struct sway_container *root_find_container(
 	}
 
 	return NULL;
+}
+
+void root_apply_fx_config(void) {
+	if (!root || !root->root_scene || !config) {
+		return;
+	}
+	struct blur_data *blur = &config->blur_data;
+	blacksway_scene_set_blur_data(root->root_scene, blur->num_passes,
+		(int)blur->radius, blur->noise, blur->brightness,
+		blur->contrast, blur->saturation);
 }
 
 void root_get_box(struct sway_root *root, struct wlr_box *box) {

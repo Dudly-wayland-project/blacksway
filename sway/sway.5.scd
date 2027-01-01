@@ -156,6 +156,49 @@ They are expected to be used with *bindsym* or at runtime through *swaymsg*(1).
 	is now. If no argument is given, it does the same as _toggle_. If _global_
 	is specified, the window will be fullscreen across all outputs.
 
+*fx_shader* window|animation <name> <path>
+	Registers a custom GLSL ES fragment shader for later use. _<name>_ must be a
+	valid identifier (letters, digits and underscores, starting with a letter or
+	underscore). _<path>_ supports _~/_ expansion; relative paths are resolved
+	against the current config file when read from a config. Files are limited
+	to 256 KiB. Missing files or compilation errors are logged and leave the
+	shader in a failed state that falls back to normal rendering without
+	preventing compositor startup. Shader source is read only during config
+	loading or runtime commands; rendering never reads files.
+
+	Custom shaders must not include _#version_, _precision_ or _main_. Window
+	shaders use the entry point _vec4 window(vec2 uv)_; animation shaders use
+	_vec4 animation(vec2 uv)_.
+
+	The following helpers and built-in uniforms are provided for both kinds:
+
+	- _vec4 blacksway_sample(vec2 uv)_ samples the captured window texture.
+	- _vec2 blacksway_size_ is the logical window size in pixels.
+	- _float blacksway_scale_ is the output scale factor.
+	- _float blacksway_time_ is the compositor monotonic time in seconds.
+
+	Animation shaders additionally receive:
+
+	- _float blacksway_progress_: eased progress, which may overshoot.
+	- _float blacksway_clamped_progress_: eased progress clamped to 0 through 1.
+	- _float blacksway_linear_progress_: raw timeline progress before easing.
+	- _float blacksway_direction_: _1_ for opening, _-1_ for closing.
+	- _vec4 blacksway_random_seed_: four stable random values per transition.
+
+	The shader output is pre-multiplied RGBA and is blended over the background.
+	Select an animation shader with *window_animation open|close shader <name>*.
+	Example shaders are provided in _assets/shaders/animation_reveal.frag_ and
+	_assets/shaders/animation_squash.frag_.
+
+*fx_uniform* <shader> <name> float|vec2|vec3|vec4|int|bool <values...>
+	Sets a custom uniform for the named shader. Float types take 1, 2, 3 or 4
+	numeric values; _int_ takes one signed integer; _bool_ takes
+	_true|false|yes|no|on|off|1|0_. Uniform names use the same identifier rules
+	as shader names and may not start with _blacksway__. At most 32 uniforms are
+	stored per shader. Uniforms that are not active in the compiled shader or
+	whose declared GLSL type does not match are logged once and ignored. Updating
+	a uniform re-damages windows using that shader.
+
 *gaps* inner|outer|horizontal|vertical|top|right|bottom|left all|current
 set|plus|minus|toggle <amount>
 	Changes the _inner_ or _outer_ gaps for either _all_ workspaces or the
@@ -413,6 +456,10 @@ set|plus|minus|toggle <amount>
 ## Config or runtime commands
 The following commands may be used either in the configuration file or at
 runtime.
+
+*animations* enable|disable|toggle
+	Master switch for window animations. Default is _enable_. Existing running
+	animations finish, but new openings and closings are immediate when disabled.
 
 *assign* <criteria> [→] [workspace] [number] <workspace>
 	Assigns windows matching _criteria_ (see *CRITERIA* for details) to
@@ -695,6 +742,45 @@ The default colors are:
 :  #0c0c0c
 
 
+*blur* enable|disable|toggle
+	Enables or disables background blur behind a window's content. Default is
+	_enable_. When used globally it updates all containers; with *for_window*
+	criteria it overrides individual windows. This requires the compositor's
+	FX renderer.
+
+*blur_brightness* <value>
+	Adjusts the brightness of the blur between _0_ and _2_. Default is _0.9_.
+
+*blur_contrast* <value>
+	Adjusts the contrast of the blur between _0_ and _2_. Default is _0.9_.
+
+*blur_noise* <value>
+	Adjusts the amount of noise applied to the blur between _0_ and _1_.
+	Default is _0.02_.
+
+*blur_passes* <value>
+	Adjusts the number of blur passes between _0_ (disabled) and _10_.
+	Default is _2_.
+
+*blur_radius* <value>
+	Adjusts the blur radius between _0_ (disabled) and _10_. Default is _4_.
+	Lower values use less GPU time; reduce blur_passes or blur_radius to tune
+	performance.
+
+*blur_saturation* <value>
+	Adjusts the saturation of the blur between _0_ and _2_. Default is _1.1_.
+
+*blur_xray* enable|disable|toggle
+	When enabled, blur only samples the layers below the window (the wallpaper
+	and background layers) instead of everything behind the window. Default is
+	_disable_. Enabling this can improve performance at the cost of not blurring
+	windows behind floating windows.
+
+*corner_radius* <px>
+	Sets the corner radius for window borders and content. Default is _10_.
+	Can also be used with *for_window* criteria to override individual windows.
+	The value is clamped when rendered so it never exceeds the window size.
+
 *default_border* normal|none|pixel [<n>]
 	Set default border style for new tiled windows. Config reload won't affect
 	existing windows, only newly created ones after the reload.
@@ -802,17 +888,71 @@ The default colors are:
 	devices. A list of input device names may be obtained via *swaymsg -t
 	get_inputs*.
 
+*layer_effects* <layer-namespace> <effects>
+	Applies visual effects to layer-shell surfaces matching _layer-namespace_.
+	At least one effect must be provided. The namespace can be obtained from
+	*swaymsg -t get_outputs*. Surfaces in the _background_ layer cannot use
+	these effects.
+
+	Effects:
+	- *blur* <enable|disable>
+	- *blur_xray* <enable|disable>
+	- *blur_ignore_transparent* <enable|disable>
+	- *shadows* <enable|disable>
+	- *corner_radius* <integer>
+	- *reset* Resets all previously applied effects.
+
+	Example:
+
+		layer_effects "waybar" {
+			blur enable;
+			shadows enable;
+			corner_radius 6;
+		}
+
+	A single effect can also be applied at runtime:
+
+		swaymsg layer_effects "waybar" "blur enable"
+
 *seat* <seat> <seat-subcommands...>
 	For details on seat subcommands, see *sway-input*(5).
 
 *kill*
 	Kills (closes) the currently focused container and all of its children.
 
+*shadow_blur_radius* <px>
+	Sets the blur radius of window shadows. Default is _20_.
+
+*shadow_color* <#RRGGBBAA>
+	Sets the shadow color for focused and urgent windows. Default is
+	_#00000080_. If the inactive color was still equal to the previous active
+	color, it is updated too.
+
+*shadow_inactive_color* <#RRGGBBAA>
+	Sets the shadow color for unfocused windows. Default is _#00000040_.
+
+*shadow_offset* <x> <y>
+	Sets the shadow offset in pixels. Default is _0 4_.
+
+*shadows* enable|disable|toggle
+	Enables or disables window shadows. Default is _enable_. Shadows are drawn
+	for floating windows and for tiled windows when workspace gaps are present.
+	Can also be used with *for_window* criteria to override individual windows.
+
+*shadows_on_csd* enable|disable|toggle
+	Enables or disables shadows on client-side decorated windows. Default is
+	_enable_.
+
 *smart_borders* on|no_gaps|off
 	If smart_borders are _on_, borders will only be enabled if the workspace
 	has more than one visible child. If smart_borders is set to _no_gaps_,
 	borders will only be enabled if the workspace has more than one visible
 	child and gaps equal to zero.
+
+*smart_corner_radius* enable|disable|toggle
+	When enabled (default), tiled windows without outer gaps only receive outer
+	corner rounding when they are the only window in the workspace. Floating
+	windows always receive their configured corner radius.
 
 *smart_gaps* on|off|toggle|inverse_outer
 	If smart_gaps are _on_ gaps will only be enabled if a workspace has more
@@ -931,6 +1071,90 @@ refresh interval; set to _no_ if those symptoms occur. Applies on reload.
 	Using _enable_ or _disable_ manually sets or unsets the window's urgent
 	state. Using _allow_ or _deny_ controls the window's ability to set itself
 	as urgent. By default, windows are allowed to set their own urgency.
+
+*window_animation* open|close|move|resize|scratchpad|workspace|layer <property> <value>
+	Configures window and compositor animations. _open_, _close_, _move_,
+	_resize_, and _scratchpad_ affect the focused window at runtime and can be
+	used with *for_window* criteria; without a selected container they set the
+	default for all windows. _workspace_ and _layer_ are global settings.
+
+	Default values follow Umbriel's animation defaults:
+
+	- _open_: enabled, style _popin_, scale _0.5_, curve _spring:1,900_
+	- _close_: enabled, style _popin_, scale _0.8_, curve _spring:1,1400_
+	- _move_: enabled, curve _spring:1,800_ (window translation)
+	- _resize_: enabled, curve _spring:1,900_ (window size interpolation)
+	- _scratchpad_: enabled, style _fade_, curve _spring:1,800_
+	- _workspace_: enabled, style _slide_, curve _spring:1,800_
+	- _layer_: disabled, style _fade_, curve _ease_out_cubic_
+
+	Properties:
+
+	- *enabled* yes|no: enable or disable the event's animation.
+	- *style* popin|zoom|slide|fade|none: built-in motion style. Defaults are
+	  listed above. For _open_/_scratchpad_ show, _slide_ moves 60 pixels while
+	  fading; for close-like events it moves 80 pixels. _zoom_ uses scale 0.5.
+	  _none_ disables the built-in motion. _move_ and _resize_ use their
+	  geometry interpolation unless a custom shader is selected.
+	- *scale* <0..1>: start/end scale for _popin_.
+	- *duration_ms* <ms>: fallback timeline length between 1 and 10000 ms.
+	  Default is _250_; spring curves derive their own duration.
+	- *curve* <name>: easing curve. Built-in names include _linear_,
+	  _easeinsine_, _easeoutsine_, _easeinoutsine_, _easeinquad_,
+	  _easeoutquad_, _easeinoutquad_, _easeincubic_, _easeoutcubic_,
+	  _easeinoutcubic_, _ease_/_easeout_, _easein_, _easeinout_,
+	  quart/quint/expo/circ/back/elastic/bounce variants, _snappy_, _default_,
+	  _defaultspring_, _bouncy_, _smooth_, and _stiff_. Underscore and hyphen
+	  spellings such as _ease_out_cubic_ and _ease_in_cubic_ are accepted.
+	  Spring syntax is _spring:<damping>,<stiffness>_
+	  (_spring:<damping>:<stiffness>_ can be used when a comma would be parsed as
+	  a command separator).
+	- *shader* <name>|off: select a registered _animation_ shader for the event,
+	  or disable it with _off_. The event's curve and timeline control progress;
+	  custom shaders replace the built-in style/geometry. Compilation failures
+	  fall back to the built-in animation.
+
+	Opening and closing windows capture the full live visual tree; closing uses
+	a persistent snapshot so the client buffer may be destroyed. Window moves
+	and resizes interpolate from the previous layout box to the new one, and
+	include visible popups according to *window_effect_include_popups*.
+	Workspace switching slides outgoing snapshots and incoming windows
+	horizontally. Layer-shell map/unmap fades are controlled by the global
+	_layer_ target. Move, resize, workspace, and layer events retain the same
+	shader uniform interface as open/close.
+
+*window_effect* <name>|off
+	Applies the registered window effect shader _<name>_ to the focused window,
+	or clears it with _off_. In the config file it sets the default for new
+	windows when no container is selected. Can be used with *for_window*
+	criteria to override individual windows. When no shader is active, windows
+	render through the normal path without an extra offscreen pass. Compilation
+	failures fall back to normal rendering automatically.
+
+*window_effect_scope* all|content
+	Sets which parts of the window visual tree are captured for the window
+	effect. _all_ includes client content, subsurfaces, titlebar, border and
+	shadow; _content_ includes only client content and subsurfaces. Default is
+	_all_. The individual *window_effect_include_* commands can override parts
+	after setting the scope. Can also be used with *for_window* criteria.
+
+*window_effect_include_titlebar* yes|no
+	Includes or excludes the titlebar from the window effect capture. Default
+	is _yes_. Can also be used with *for_window* criteria.
+
+*window_effect_include_border* yes|no
+	Includes or excludes the window border from the window effect capture.
+	Default is _yes_. Can also be used with *for_window* criteria.
+
+*window_effect_include_shadow* yes|no
+	Includes or excludes the window shadow from the window effect capture.
+	Default is _yes_. Can also be used with *for_window* criteria.
+
+*window_effect_include_popups* yes|no
+	Includes XDG-shell popups in the window shader and animation capture.
+	Default is _yes_. Popups remain in the compositor popup layer for input and
+	stacking, while their rendering follows the owning window capture when
+	enabled. Can also be used with *for_window* criteria.
 
 *workspace* [--no-auto-back-and-forth] [number] <[num:]name>
 	Switches to the specified workspace. The _num:_ portion of the name is

@@ -207,8 +207,8 @@ struct sway_workspace *workspace_create(struct sway_output *output,
 	ws->layers.fullscreen = alloc_scene_tree(root->staging, &failed);
 
 	if (failed) {
-		wlr_scene_node_destroy(&ws->layers.tiling->node);
-		wlr_scene_node_destroy(&ws->layers.fullscreen->node);
+		blacksway_scene_node_destroy(&ws->layers.tiling->node);
+		blacksway_scene_node_destroy(&ws->layers.fullscreen->node);
 		wlr_ext_workspace_handle_v1_destroy(ws->ext_workspace);
 		free(ws);
 		return NULL;
@@ -283,8 +283,8 @@ void workspace_destroy(struct sway_workspace *workspace) {
 
 	scene_node_disown_children(workspace->layers.tiling);
 	scene_node_disown_children(workspace->layers.fullscreen);
-	wlr_scene_node_destroy(&workspace->layers.tiling->node);
-	wlr_scene_node_destroy(&workspace->layers.fullscreen->node);
+	blacksway_scene_node_destroy(&workspace->layers.tiling->node);
+	blacksway_scene_node_destroy(&workspace->layers.fullscreen->node);
 
 	free(workspace->name);
 	free(workspace->representation);
@@ -733,6 +733,7 @@ bool workspace_switch(struct sway_workspace *workspace) {
 
 	sway_log(SWAY_DEBUG, "Switching to workspace %p:%s",
 		workspace, workspace->name);
+	sway_animation_workspace_switch(workspace);
 	struct sway_node *next = seat_get_focus_inactive(seat, &workspace->node);
 	if (next == NULL) {
 		next = &workspace->node;

@@ -1,0 +1,171 @@
+#ifndef BLACKSWAYFX_RENDER_PASS_H
+#define BLACKSWAYFX_RENDER_PASS_H
+
+#include <stdbool.h>
+#include <wlr/render/pass.h>
+#include <wlr/render/interface.h>
+#include <wlr/render/swapchain.h>
+
+#include "render/egl.h"
+#include "types/fx/clipped_region.h"
+#include <wlr/util/box.h>
+#include "blackswayfx/types/fx/gradient.h"
+#include "blackswayfx/types/fx/effect_shader.h"
+#include "blackswayfx/types/blacksway_scene.h"
+
+struct fx_gles_render_pass {
+	struct wlr_render_pass base;
+	struct fx_framebuffer *buffer;
+	float projection_matrix[9];
+	struct wlr_egl_context prev_ctx;
+	struct fx_render_timer *timer;
+	struct wlr_drm_syncobj_timeline *signal_timeline;
+	uint64_t signal_point;
+
+	// The region where there's blur
+	pixman_region32_t blur_padding_region;
+	bool has_blur;
+	// Contains output-specific framebuffers.
+	// NULL when no advanced effects like blur is being used in the current pass.
+	// Call `fx_render_pass_init_offscreen_buffers` to use advanced effects.
+	struct fx_offscreen_buffers *fx_offscreen_buffers;
+};
+
+struct fx_render_texture_options {
+	struct wlr_render_texture_options base;
+	const struct wlr_box *clip_box; // Used to clip csd. Ignored if NULL
+	struct fx_corner_fradii corners;
+	bool discard_transparent;
+	struct clipped_fregion clipped_region;
+
+	/* Pixels whose alpha is at or below this value are discarded when
+	 * discard_transparent is set, and are ignored otherwise. */
+	float ignore_alpha_threshold;
+};
+
+struct fx_render_rect_options {
+	struct wlr_render_rect_options base;
+	struct clipped_fregion clipped_region;
+	enum blacksway_scene_rect_fill_type fill_type;
+	struct fx_gradient gradient;
+};
+
+struct fx_render_rounded_rect_options {
+	struct wlr_render_rect_options base;
+	struct fx_corner_fradii corners;
+	struct clipped_fregion clipped_region;
+	enum blacksway_scene_rect_fill_type fill_type;
+	struct fx_gradient gradient;
+};
+
+struct fx_render_box_shadow_options {
+	struct wlr_box box;
+	struct clipped_fregion clipped_region;
+	/* Clip region, leave NULL to disable clipping */
+	const pixman_region32_t *clip;
+
+	float blur_sigma;
+	int corner_radius;
+	struct wlr_render_color color;
+};
+
+struct fx_render_blur_pass_options {
+	struct fx_render_texture_options tex_options;
+	struct fx_framebuffer *current_buffer;
+	struct blur_data *blur_data;
+	bool use_optimized_blur;
+	bool ignore_transparent;
+	float blur_strength;
+	struct fx_corner_fradii corners;
+	struct clipped_fregion clipped_region;
+
+	/* Pixels whose alpha is at or below this value are not blurred. Only used
+	 * when ignore_transparent is true (a transparency mask source is set). */
+	float ignore_alpha_threshold;
+};
+
+struct fx_gles_render_pass *fx_get_render_pass(struct wlr_render_pass *render_pass);
+
+/**
+ * Initializes the render pass offscreen buffers required for advanced effects
+ * like blur.
+ */
+bool fx_render_pass_init_offscreen_buffers(struct wlr_render_pass *render_pass,
+		struct wlr_output *output);
+
+/**
+ * Render a fx texture.
+ */
+void fx_render_pass_add_texture(struct fx_gles_render_pass *render_pass,
+	const struct fx_render_texture_options *options);
+
+/**
+ * Render a rectangle.
+ */
+void fx_render_pass_add_rect(struct fx_gles_render_pass *render_pass,
+	const struct fx_render_rect_options *options);
+
+/**
+ * Render a rounded rectangle.
+ */
+void fx_render_pass_add_rounded_rect(struct fx_gles_render_pass *render_pass,
+	const struct fx_render_rounded_rect_options *options);
+
+/**
+ * Render a box shadow.
+ */
+void fx_render_pass_add_box_shadow(struct fx_gles_render_pass *pass,
+		const struct fx_render_box_shadow_options *options);
+
+/**
+ * Render blur.
+ */
+void fx_render_pass_add_blur(struct fx_gles_render_pass *pass,
+		struct fx_render_blur_pass_options *fx_options);
+
+/**
+ * Render optimized blur.
+ */
+bool fx_render_pass_add_optimized_blur(struct fx_gles_render_pass *pass,
+		struct fx_render_blur_pass_options *fx_options);
+
+/**
+ * Render from one buffer to another
+ */
+void fx_render_pass_read_to_buffer(struct fx_gles_render_pass *pass,
+		pixman_region32_t *region, struct fx_framebuffer *dst_buffer,
+		struct fx_framebuffer *src_buffer);
+
+struct fx_render_effect_shader_options {
+	const struct blacksway_fx_shader *shader;
+	struct fx_framebuffer *source;
+	struct wlr_box dst_box;
+	enum wl_output_transform transform;
+	const pixman_region32_t *clip;
+	float logical_width, logical_height;
+	float scale;
+	float time;
+
+	float anim_progress;
+	float anim_linear_progress;
+	float anim_direction;
+	float anim_random_seed[4];
+};
+
+/**
+ * Draw an offscreen capture through a custom effect/animation shader.
+ * Returns false if the shader could not be compiled (caller should fall back).
+ */
+bool fx_render_pass_add_effect_shader(struct fx_gles_render_pass *pass,
+		const struct fx_render_effect_shader_options *options);
+
+/**
+ * Draw an offscreen framebuffer texture with optional opacity and transform.
+ * Used for built-in window animations.
+ */
+bool fx_render_pass_add_framebuffer_texture(struct fx_gles_render_pass *pass,
+		struct fx_framebuffer *source, struct wlr_box dst_box,
+		enum wl_output_transform transform, const pixman_region32_t *clip,
+		float alpha);
+
+#endif

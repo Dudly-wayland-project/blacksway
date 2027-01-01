@@ -5,7 +5,7 @@
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_xdg_activation_v1.h>
-#include <wlr/types/wlr_scene.h>
+#include <blackswayfx/types/blacksway_scene.h>
 #include <wlr/xwayland.h>
 #include <xcb/xcb_icccm.h>
 #include "log.h"
@@ -50,7 +50,7 @@ static void unmanaged_handle_set_geometry(struct wl_listener *listener, void *da
 		wl_container_of(listener, surface, set_geometry);
 	struct wlr_xwayland_surface *xsurface = surface->wlr_xwayland_surface;
 
-	wlr_scene_node_set_position(&surface->surface_scene->buffer->node, xsurface->x, xsurface->y);
+	blacksway_scene_node_set_position(&surface->surface_scene->buffer->node, xsurface->x, xsurface->y);
 }
 
 static void unmanaged_handle_map(struct wl_listener *listener, void *data) {
@@ -58,13 +58,13 @@ static void unmanaged_handle_map(struct wl_listener *listener, void *data) {
 		wl_container_of(listener, surface, map);
 	struct wlr_xwayland_surface *xsurface = surface->wlr_xwayland_surface;
 
-	surface->surface_scene = wlr_scene_surface_create(root->layers.unmanaged,
+	surface->surface_scene = blacksway_scene_surface_create(root->layers.unmanaged,
 		xsurface->surface);
 
 	if (surface->surface_scene) {
 		scene_descriptor_assign(&surface->surface_scene->buffer->node,
 			SWAY_SCENE_DESC_XWAYLAND_UNMANAGED, surface);
-		wlr_scene_node_set_position(&surface->surface_scene->buffer->node,
+		blacksway_scene_node_set_position(&surface->surface_scene->buffer->node,
 			xsurface->x, xsurface->y);
 
 		wl_signal_add(&xsurface->events.set_geometry, &surface->set_geometry);
@@ -87,7 +87,7 @@ static void unmanaged_handle_unmap(struct wl_listener *listener, void *data) {
 	if (surface->surface_scene) {
 		wl_list_remove(&surface->set_geometry.link);
 
-		wlr_scene_node_destroy(&surface->surface_scene->buffer->node);
+		blacksway_scene_node_destroy(&surface->surface_scene->buffer->node);
 		surface->surface_scene = NULL;
 	}
 
@@ -497,11 +497,11 @@ static void handle_unmap(struct wl_listener *listener, void *data) {
 	wl_list_remove(&xwayland_view->commit.link);
 	wl_list_remove(&xwayland_view->surface_tree_destroy.link);
 
-	wlr_scene_node_destroy(&xwayland_view->image_capture_scene_surface->buffer->node);
+	blacksway_scene_node_destroy(&xwayland_view->image_capture_scene_surface->buffer->node);
 	xwayland_view->image_capture_scene_surface = NULL;
 
 	if (xwayland_view->surface_tree) {
-		wlr_scene_node_destroy(&xwayland_view->surface_tree->node);
+		blacksway_scene_node_destroy(&xwayland_view->surface_tree->node);
 		xwayland_view->surface_tree = NULL;
 	}
 
@@ -531,7 +531,7 @@ static void handle_map(struct wl_listener *listener, void *data) {
 	// Put it back into the tree
 	view_map(view, xsurface->surface, xsurface->fullscreen, NULL, false);
 
-	xwayland_view->surface_tree = wlr_scene_subsurface_tree_create(
+	xwayland_view->surface_tree = blacksway_scene_subsurface_tree_create(
 		xwayland_view->view.content_tree, xsurface->surface);
 
 	if (xwayland_view->surface_tree) {
@@ -541,7 +541,7 @@ static void handle_map(struct wl_listener *listener, void *data) {
 	}
 
 	xwayland_view->image_capture_scene_surface =
-		wlr_scene_surface_create(&xwayland_view->view.image_capture_scene->tree, xsurface->surface);
+		blacksway_scene_surface_create(&xwayland_view->view.image_capture_scene->tree, xsurface->surface);
 
 	transaction_commit_dirty();
 }

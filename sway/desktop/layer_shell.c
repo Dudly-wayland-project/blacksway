@@ -5,7 +5,7 @@
 #include <wlr/types/wlr_fractional_scale_v1.h>
 #include <wlr/types/wlr_layer_shell_v1.h>
 #include <wlr/types/wlr_output.h>
-#include <wlr/types/wlr_scene.h>
+#include <blackswayfx/types/blacksway_scene.h>
 #include <wlr/types/wlr_subcompositor.h>
 #include <wlr/types/wlr_xdg_shell.h>
 #include "log.h"
@@ -14,6 +14,7 @@
 #include "sway/input/cursor.h"
 #include "sway/input/input-manager.h"
 #include "sway/input/seat.h"
+#include "sway/layer_criteria.h"
 #include "sway/layers.h"
 #include "sway/output.h"
 #include "sway/server.h"
@@ -53,9 +54,123 @@ struct wlr_layer_surface_v1 *toplevel_layer_surface_from_surface(
 	} while (true);
 }
 
+void layer_apply_criteria(struct sway_layer_surface *surface,
+		struct layer_criteria *criteria) {
+	if (criteria) {
+		surface->corner_radius = criteria->corner_radius;
+		surface->blur_enabled = criteria->blur_enabled;
+		surface->blur_xray = criteria->blur_xray;
+		surface->blur_ignore_transparent =
+			criteria->blur_ignore_transparent;
+		surface->shadow_enabled = criteria->shadow_enabled;
+	} else {
+		surface->corner_radius = 0;
+		surface->blur_enabled = false;
+		surface->blur_xray = false;
+		surface->blur_ignore_transparent = false;
+		surface->shadow_enabled = false;
+	}
+}
+
+static void layer_parse_criteria(struct sway_layer_surface *surface) {
+	if (!surface || !surface->layer_surface ||
+			surface->layer_surface->current.layer <
+				ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM) {
+		return;
+	}
+	struct layer_criteria *criteria = layer_criteria_for_namespace(
+		surface->layer_surface->namespace);
+	layer_apply_criteria(surface, criteria);
+}
+
+static void layer_mark_blur_dirty(struct sway_layer_surface *surface) {
+	if (!surface->output || !surface->output->layers.blur_layer) {
+		return;
+	}
+	enum zwlr_layer_shell_v1_layer layer =
+		surface->layer_surface->current.layer;
+	if (layer == ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND ||
+			layer == ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM) {
+		blacksway_scene_optimized_blur_mark_dirty(
+			surface->output->layers.blur_layer);
+	}
+}
+
+void layer_configure_surface_effects(struct sway_layer_surface *surface,
+		struct blacksway_scene_buffer *buffer) {
+	int width = surface->layer_surface->surface->current.width;
+	int height = surface->layer_surface->surface->current.height;
+	int corner_radius = surface->corner_radius;
+
+	if (buffer) {
+		blacksway_scene_buffer_set_corner_radii(buffer,
+			corner_radii_all(corner_radius));
+	}
+
+	if (surface->shadow_node) {
+		struct blacksway_scene_shadow *shadow = surface->shadow_node;
+		blacksway_scene_node_set_enabled(&shadow->node,
+			surface->shadow_enabled);
+		if (surface->shadow_enabled) {
+			int sigma = config->shadow_blur_radius;
+			int shadow_x = (int)config->shadow_offset_x - sigma;
+			int shadow_y = (int)config->shadow_offset_y - sigma;
+			const float *color = config->shadow_color;
+			const float premultiplied[] = {
+				color[0] * color[3], color[1] * color[3],
+				color[2] * color[3], color[3],
+			};
+			blacksway_scene_shadow_set_color(shadow, premultiplied);
+			blacksway_scene_shadow_set_size(shadow,
+				MAX(0, width + sigma * 2),
+				MAX(0, height + sigma * 2));
+			blacksway_scene_node_set_position(&shadow->node,
+				shadow_x, shadow_y);
+			blacksway_scene_shadow_set_clipped_region(shadow,
+				(struct clipped_region) {
+				.corners = corner_radii_all(corner_radius),
+				.area = {
+					.x = -shadow_x,
+					.y = -shadow_y,
+					.width = width,
+					.height = height,
+				},
+			});
+			blacksway_scene_shadow_set_blur_sigma(shadow,
+				(float)sigma);
+			blacksway_scene_shadow_set_corner_radius(shadow,
+				corner_radius);
+		}
+	}
+
+	if (surface->blur_node) {
+		struct blacksway_scene_blur *blur = surface->blur_node;
+		blacksway_scene_node_set_enabled(&blur->node,
+			surface->blur_enabled);
+		blacksway_scene_blur_set_size(blur, width, height);
+		blacksway_scene_blur_set_corner_radii(blur,
+			corner_radii_all(corner_radius));
+		blacksway_scene_blur_set_should_only_blur_bottom_layer(blur,
+			surface->blur_xray);
+		if (buffer) {
+			if (surface->blur_ignore_transparent) {
+				blacksway_scene_blur_set_transparency_mask_source(
+					blur, buffer);
+			} else {
+				blacksway_scene_blur_set_transparency_mask_source(
+					blur, NULL);
+			}
+		}
+	}
+	if (surface->effect) {
+		blacksway_scene_effect_set_size(surface->effect, width, height);
+		blacksway_scene_effect_autosize(surface->effect);
+	}
+}
+
 static void arrange_surface(struct sway_output *output, const struct wlr_box *full_area,
-		struct wlr_box *usable_area, struct wlr_scene_tree *tree, bool exclusive) {
-	struct wlr_scene_node *node;
+		struct wlr_box *usable_area, struct blacksway_scene_tree *tree, bool exclusive) {
+	struct blacksway_scene_node *node;
 	wl_list_for_each(node, &tree->children, link) {
 		struct sway_layer_surface *surface = scene_descriptor_try_get(node,
 			SWAY_SCENE_DESC_LAYER_SHELL);
@@ -72,7 +187,8 @@ static void arrange_surface(struct sway_output *output, const struct wlr_box *fu
 			continue;
 		}
 
-		wlr_scene_layer_surface_v1_configure(surface->scene, full_area, usable_area);
+		layer_configure_surface_effects(surface, NULL);
+		blacksway_scene_layer_surface_v1_configure(surface->scene, full_area, usable_area);
 	}
 }
 
@@ -101,12 +217,12 @@ void arrange_layers(struct sway_output *output) {
 	}
 
 	// Find topmost keyboard interactive layer, if such a layer exists
-	struct wlr_scene_tree *layers_above_shell[] = {
+	struct blacksway_scene_tree *layers_above_shell[] = {
 		output->layers.shell_overlay,
 		output->layers.shell_top,
 	};
 	size_t nlayers = sizeof(layers_above_shell) / sizeof(layers_above_shell[0]);
-	struct wlr_scene_node *node;
+	struct blacksway_scene_node *node;
 	struct sway_layer_surface *topmost = NULL;
 	for (size_t i = 0; i < nlayers; ++i) {
 		wl_list_for_each_reverse(node,
@@ -138,7 +254,7 @@ void arrange_layers(struct sway_output *output) {
 	}
 }
 
-static struct wlr_scene_tree *sway_layer_get_scene(struct sway_output *output,
+static struct blacksway_scene_tree *sway_layer_get_scene(struct sway_output *output,
 		enum zwlr_layer_shell_v1_layer type) {
 	switch (type) {
 	case ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND:
@@ -156,14 +272,14 @@ static struct wlr_scene_tree *sway_layer_get_scene(struct sway_output *output,
 }
 
 static struct sway_layer_surface *sway_layer_surface_create(
-		struct wlr_scene_layer_surface_v1 *scene) {
+		struct blacksway_scene_layer_surface_v1 *scene) {
 	struct sway_layer_surface *surface = calloc(1, sizeof(*surface));
 	if (!surface) {
 		sway_log(SWAY_ERROR, "Could not allocate a scene_layer surface");
 		return NULL;
 	}
 
-	struct wlr_scene_tree *popups = wlr_scene_tree_create(root->layers.popup);
+	struct blacksway_scene_tree *popups = blacksway_scene_tree_create(root->layers.popup);
 	if (!popups) {
 		sway_log(SWAY_ERROR, "Could not allocate a scene_layer popup node");
 		free(surface);
@@ -175,7 +291,7 @@ static struct sway_layer_surface *sway_layer_surface_create(
 	if (!scene_descriptor_assign(&popups->node,
 			SWAY_SCENE_DESC_POPUP, &surface->desc)) {
 		sway_log(SWAY_ERROR, "Failed to allocate a popup scene descriptor");
-		wlr_scene_node_destroy(&popups->node);
+		blacksway_scene_node_destroy(&popups->node);
 		free(surface);
 		return NULL;
 	}
@@ -185,6 +301,53 @@ static struct sway_layer_surface *sway_layer_surface_create(
 	surface->layer_surface = scene->layer_surface;
 	surface->popups = popups;
 	surface->layer_surface->data = surface;
+
+	bool failed = false;
+	surface->corner_radius = 0;
+	surface->blur_enabled = false;
+	surface->blur_xray = false;
+	surface->blur_ignore_transparent = false;
+	surface->shadow_enabled = false;
+
+	surface->effect = blacksway_scene_effect_create(surface->tree, 0, 0);
+	if (!surface->effect) {
+		sway_log(SWAY_ERROR, "Failed to allocate a layer effect node");
+		failed = true;
+	}
+	if (!failed) {
+		blacksway_scene_effect_set_include_parts(surface->effect,
+			BLACKSWAY_SCENE_EFFECT_PART_ALL);
+		struct blacksway_scene_node *child, *child_tmp;
+		wl_list_for_each_safe(child, child_tmp,
+				&surface->tree->children, link) {
+			if (child == &surface->effect->tree.node) {
+				continue;
+			}
+			blacksway_scene_node_reparent(child,
+				&surface->effect->tree);
+		}
+	}
+	struct blacksway_scene_tree *effect_tree = surface->effect ?
+		&surface->effect->tree : surface->tree;
+	surface->blur_node = blacksway_scene_blur_create(effect_tree, 0, 0);
+	if (!surface->blur_node) {
+		sway_log(SWAY_ERROR, "Failed to allocate a layer blur node");
+		failed = true;
+	}
+	surface->shadow_node = blacksway_scene_shadow_create(effect_tree,
+		0, 0, 0, (float)config->shadow_blur_radius,
+		(float[4]){0.f, 0.f, 0.f, 0.f});
+	if (!surface->shadow_node) {
+		sway_log(SWAY_ERROR, "Failed to allocate a layer shadow node");
+		failed = true;
+	}
+	if (failed) {
+		blacksway_scene_node_destroy(&popups->node);
+		free(surface);
+		return NULL;
+	}
+	blacksway_scene_node_set_enabled(&surface->blur_node->node, false);
+	blacksway_scene_node_set_enabled(&surface->shadow_node->node, false);
 
 	return surface;
 }
@@ -197,7 +360,7 @@ static struct sway_layer_surface *find_mapped_layer_by_client(
 			continue;
 		}
 		// For now we'll only check the overlay layer
-		struct wlr_scene_node *node;
+		struct blacksway_scene_node *node;
 		wl_list_for_each (node, &output->layers.shell_overlay->children, link) {
 			struct sway_layer_surface *surface = scene_descriptor_try_get(node,
 				SWAY_SCENE_DESC_LAYER_SHELL);
@@ -223,6 +386,7 @@ static void handle_node_destroy(struct wl_listener *listener, void *data) {
 	// destroy the scene descriptor straight away if it exists, otherwise
 	// we will try to reflow still considering the destroyed node.
 	scene_descriptor_destroy(&layer->tree->node, SWAY_SCENE_DESC_LAYER_SHELL);
+	sway_animation_cancel_effect(layer->effect);
 
 	// Determine if this layer is being used by an exclusive client. If it is,
 	// try and find another layer owned by this client to pass focus to.
@@ -238,11 +402,12 @@ static void handle_node_destroy(struct wl_listener *listener, void *data) {
 	}
 
 	if (layer->output) {
+		layer_mark_blur_dirty(layer);
 		arrange_layers(layer->output);
 		transaction_commit_dirty();
 	}
 
-	wlr_scene_node_destroy(&layer->popups->node);
+	blacksway_scene_node_destroy(&layer->popups->node);
 
 	wl_list_remove(&layer->map.link);
 	wl_list_remove(&layer->unmap.link);
@@ -261,12 +426,13 @@ static void handle_surface_commit(struct wl_listener *listener, void *data) {
 		wl_container_of(listener, surface, surface_commit);
 
 	struct wlr_layer_surface_v1 *layer_surface = surface->layer_surface;
+	layer_mark_blur_dirty(surface);
 	uint32_t committed = layer_surface->current.committed;
 	if (layer_surface->initialized && committed & WLR_LAYER_SURFACE_V1_STATE_LAYER) {
 		enum zwlr_layer_shell_v1_layer layer_type = layer_surface->current.layer;
-		struct wlr_scene_tree *output_layer = sway_layer_get_scene(
+		struct blacksway_scene_tree *output_layer = sway_layer_get_scene(
 			surface->output, layer_type);
-		wlr_scene_node_reparent(&surface->scene->tree->node, output_layer);
+		blacksway_scene_node_reparent(&surface->scene->tree->node, output_layer);
 	}
 
 	if (layer_surface->initial_commit || committed || layer_surface->surface->mapped != surface->mapped) {
@@ -283,6 +449,15 @@ static void handle_map(struct wl_listener *listener, void *data) {
 	struct wlr_layer_surface_v1 *layer_surface =
 				surface->scene->layer_surface;
 
+	layer_parse_criteria(surface);
+	if (surface->shadow_node) {
+		blacksway_scene_node_lower_to_bottom(&surface->shadow_node->node);
+	}
+	if (surface->blur_node) {
+		blacksway_scene_node_lower_to_bottom(&surface->blur_node->node);
+	}
+	layer_mark_blur_dirty(surface);
+
 	// focus on new surface
 	if (layer_surface->current.keyboard_interactive &&
 			(layer_surface->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY ||
@@ -295,15 +470,17 @@ static void handle_map(struct wl_listener *listener, void *data) {
 				seat_set_focus_layer(seat, layer_surface);
 			}
 		}
-		arrange_layers(surface->output);
 	}
 
+	arrange_layers(surface->output);
+	sway_animation_start_layer(surface, false);
 	cursor_rebase_all();
 }
 
 static void handle_unmap(struct wl_listener *listener, void *data) {
 	struct sway_layer_surface *surface = wl_container_of(
 			listener, surface, unmap);
+	sway_animation_start_layer(surface, true);
 	struct sway_seat *seat;
 	wl_list_for_each(seat, &server.input->seats, link) {
 		if (seat->focused_layer == surface->layer_surface) {
@@ -336,7 +513,7 @@ static void popup_unconstrain(struct sway_layer_popup *popup) {
 	}
 
 	int lx, ly;
-	wlr_scene_node_coords(&popup->toplevel->scene->tree->node, &lx, &ly);
+	blacksway_scene_node_coords(&popup->toplevel->scene->tree->node, &lx, &ly);
 
 	// the output box expressed in the coordinate system of the toplevel parent
 	// of the popup
@@ -365,7 +542,7 @@ static void popup_handle_reposition(struct wl_listener *listener, void *data) {
 static void popup_handle_new_popup(struct wl_listener *listener, void *data);
 
 static struct sway_layer_popup *create_popup(struct wlr_xdg_popup *wlr_popup,
-		struct sway_layer_surface *toplevel, struct wlr_scene_tree *parent) {
+		struct sway_layer_surface *toplevel, struct blacksway_scene_tree *parent) {
 	struct sway_layer_popup *popup = calloc(1, sizeof(*popup));
 	if (popup == NULL) {
 		return NULL;
@@ -373,7 +550,7 @@ static struct sway_layer_popup *create_popup(struct wlr_xdg_popup *wlr_popup,
 
 	popup->toplevel = toplevel;
 	popup->wlr_popup = wlr_popup;
-	popup->scene = wlr_scene_xdg_surface_create(parent,
+	popup->scene = blacksway_scene_xdg_surface_create(parent,
 		wlr_popup->base);
 
 	if (!popup->scene) {
@@ -447,10 +624,10 @@ void handle_layer_shell_surface(struct wl_listener *listener, void *data) {
 	struct sway_output *output = layer_surface->output->data;
 
 	enum zwlr_layer_shell_v1_layer layer_type = layer_surface->pending.layer;
-	struct wlr_scene_tree *output_layer = sway_layer_get_scene(
+	struct blacksway_scene_tree *output_layer = sway_layer_get_scene(
 		output, layer_type);
-	struct wlr_scene_layer_surface_v1 *scene_surface =
-		wlr_scene_layer_surface_v1_create(output_layer, layer_surface);
+	struct blacksway_scene_layer_surface_v1 *scene_surface =
+		blacksway_scene_layer_surface_v1_create(output_layer, layer_surface);
 	if (!scene_surface) {
 		sway_log(SWAY_ERROR, "Could not allocate a layer_surface_v1");
 		return;

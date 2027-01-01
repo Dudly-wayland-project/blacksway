@@ -3,9 +3,10 @@
 #include <stdint.h>
 #include <sys/types.h>
 #include <wlr/types/wlr_compositor.h>
-#include <wlr/types/wlr_scene.h>
+#include <blackswayfx/types/blacksway_scene.h>
 #include "list.h"
 #include "sway/tree/node.h"
+#include "sway/animation.h"
 
 struct sway_view;
 struct sway_seat;
@@ -69,28 +70,32 @@ struct sway_container {
 	struct sway_node node;
 	struct sway_view *view;
 
-	struct wlr_scene_tree *scene_tree;
+	struct blacksway_scene_tree *scene_tree;
+	struct blacksway_scene_blur *blur;
+	struct blacksway_scene_effect *effect;
+	struct blacksway_scene_shadow *shadow;
 
 	struct {
-		struct wlr_scene_tree *tree;
+		struct blacksway_scene_tree *tree;
 
-		struct wlr_scene_tree *border;
-		struct wlr_scene_tree *background;
+		struct blacksway_scene_rect *border;
+		struct blacksway_scene_rect *background_left;
+		struct blacksway_scene_rect *background_right;
 
 		struct sway_text_node *title_text;
 		struct sway_text_node *marks_text;
 	} title_bar;
 
 	struct {
-		struct wlr_scene_tree *tree;
+		struct blacksway_scene_tree *tree;
 
-		struct wlr_scene_rect *top;
-		struct wlr_scene_rect *bottom;
-		struct wlr_scene_rect *left;
-		struct wlr_scene_rect *right;
+		struct blacksway_scene_rect *top;
+		struct blacksway_scene_rect *bottom;
+		struct blacksway_scene_rect *left;
+		struct blacksway_scene_rect *right;
 	} border;
 
-	struct wlr_scene_tree *content_tree;
+	struct blacksway_scene_tree *content_tree;
 
 	struct sway_container_state current;
 	struct sway_container_state pending;
@@ -138,6 +143,26 @@ struct sway_container {
 	struct wlr_box transform;
 
 	float alpha;
+	int corner_radius;
+	bool blur_enabled;
+	bool shadow_enabled;
+
+	struct blacksway_fx_shader *window_effect;
+	bool window_effect_include_titlebar;
+	bool window_effect_include_border;
+	bool window_effect_include_shadow;
+	bool window_effect_include_popups;
+
+	struct sway_animation_config window_animation_open;
+	struct sway_animation_config window_animation_close;
+	struct sway_animation_config window_animation_move;
+	struct sway_animation_config window_animation_resize;
+	struct sway_animation_config window_animation_scratchpad;
+	struct sway_animation *open_animation;
+	struct sway_animation *geometry_animation;
+	double anim_prev_x, anim_prev_y;
+	int anim_prev_width, anim_prev_height;
+	bool anim_prev_valid;
 
 	list_t *marks; // char *
 
@@ -245,6 +270,11 @@ void container_floating_move_to(struct sway_container *con,
 void container_floating_move_to_center(struct sway_container *con);
 
 bool container_has_urgent_child(struct sway_container *container);
+
+bool container_has_corner_radius(struct sway_container *con);
+bool container_has_shadow(struct sway_container *con);
+
+void container_update_window_effect(struct sway_container *con);
 
 /**
  * If the container is involved in a drag or resize operation via a mouse, this

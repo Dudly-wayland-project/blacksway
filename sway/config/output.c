@@ -1049,14 +1049,14 @@ static bool apply_resolved_output_configs(struct matched_output_config *configs,
 		struct wlr_backend_output_state *backend_state = &states[idx];
 		struct config_output_state *config_state = &config_states[idx];
 
-		struct wlr_scene_output_state_options opts = {
+		struct blacksway_scene_output_state_options opts = {
 			.swapchain = wlr_output_swapchain_manager_get_swapchain(
 				&swapchain_mgr, backend_state->output),
 			.color_transform = config_state->color_transform,
 		};
-		struct wlr_scene_output *scene_output = cfg->output->scene_output;
+		struct blacksway_scene_output *scene_output = cfg->output->scene_output;
 		struct wlr_output_state *state = &backend_state->base;
-		if (!wlr_scene_output_build_state(scene_output, state, &opts)) {
+		if (!blacksway_scene_output_build_state(scene_output, state, &opts)) {
 			sway_log(SWAY_ERROR, "Building output state for '%s' failed",
 				backend_state->output->name);
 			goto out;
@@ -1077,6 +1077,11 @@ static bool apply_resolved_output_configs(struct matched_output_config *configs,
 		struct matched_output_config *cfg = &configs[idx];
 		struct wlr_backend_output_state *backend_state = &states[idx];
 		struct config_output_state *config_state = &config_states[idx];
+		// Output transform/scale changes invalidate the cached blur buffer.
+		if (cfg->output->layers.blur_layer) {
+			blacksway_scene_optimized_blur_mark_dirty(
+				cfg->output->layers.blur_layer);
+		}
 		sway_log(SWAY_DEBUG, "Finalizing config for %s",
 			cfg->output->wlr_output->name);
 		finalize_output_config(cfg->config, cfg->output, &backend_state->base, config_state);
