@@ -217,6 +217,14 @@ struct sway_workspace *workspace_create(struct sway_output *output,
 	ws->name = strdup(name);
 	ws->prev_split_layout = L_NONE;
 	ws->layout = output_get_default_layout(output);
+	sway_layout_state_init(&ws->layout_state);
+	ws->layout_state.mode = config->default_layout_mode;
+	if (ws->layout_state.mode == SWAY_LAYOUT_MASTER ||
+			ws->layout_state.mode == SWAY_LAYOUT_SCROLLING) {
+		ws->layout_state.classic_layout = ws->layout;
+		ws->layout = L_HORIZ;
+	}
+	ws->current.layout_state = ws->layout_state;
 	ws->floating = create_list();
 	ws->tiling = create_list();
 	ws->output_priority = create_list();
@@ -1080,13 +1088,15 @@ struct sway_container *workspace_split(struct sway_workspace *workspace,
 }
 
 void workspace_update_representation(struct sway_workspace *ws) {
-	size_t len = container_build_representation(ws->layout, ws->tiling, NULL);
+	enum sway_container_layout layout = sway_layout_effective_classic_layout(
+		ws->layout_state.mode, ws->layout);
+	size_t len = container_build_representation(layout, ws->tiling, NULL);
 	free(ws->representation);
 	ws->representation = calloc(len + 1, sizeof(char));
 	if (!sway_assert(ws->representation, "Unable to allocate title string")) {
 		return;
 	}
-	container_build_representation(ws->layout, ws->tiling, ws->representation);
+	container_build_representation(layout, ws->tiling, ws->representation);
 }
 
 void workspace_get_box(struct sway_workspace *workspace, struct wlr_box *box) {

@@ -1,0 +1,78 @@
+#ifndef _SWAY_TREE_LAYOUT_H
+#define _SWAY_TREE_LAYOUT_H
+
+#include <stdbool.h>
+#include "list.h"
+#include "sway/tree/container.h"
+
+enum sway_layout_mode {
+	SWAY_LAYOUT_CLASSIC = 0,
+	SWAY_LAYOUT_DWINDLE,
+	SWAY_LAYOUT_MASTER,
+	SWAY_LAYOUT_SCROLLING,
+};
+
+enum sway_master_position {
+	SWAY_MASTER_LEFT = 0,
+	SWAY_MASTER_RIGHT,
+	SWAY_MASTER_CENTER,
+};
+
+struct sway_layout_state {
+	enum sway_layout_mode mode;
+
+	// Layout parameters used by the tiling layout engines.
+	int master_count;
+	double master_fraction;
+	enum sway_master_position master_position;
+	bool master_new_on_top;
+	bool master_new_becomes_master;
+	bool dwindle_preserve_split;
+	bool dwindle_new_toward_cursor;
+	double scrolling_extent;
+	double scrolling_offset;
+
+	// Classic layout saved while a master/scrolling workspace is active.
+	enum sway_container_layout classic_layout;
+};
+
+struct sway_workspace;
+struct wlr_box;
+
+void sway_layout_state_init(struct sway_layout_state *state);
+
+const char *sway_layout_mode_name(enum sway_layout_mode mode);
+bool sway_layout_mode_from_name(const char *name,
+		enum sway_layout_mode *out);
+const char *sway_master_position_name(enum sway_master_position position);
+bool sway_master_position_from_name(const char *name,
+		enum sway_master_position *out);
+
+/**
+ * Return the classic container layout used for geometry while the workspace
+ * uses the given layout mode. Master and scrolling currently use a horizontal
+ * placeholder until their dedicated arrangement engines are added.
+ */
+enum sway_container_layout sway_layout_effective_classic_layout(
+		enum sway_layout_mode mode, enum sway_container_layout classic);
+
+/**
+ * Change the workspace layout mode, converting the top-level tiling tree when
+ * moving between classic/dwindle and master/scrolling.
+ */
+void sway_layout_set_workspace_mode(struct sway_workspace *workspace,
+		enum sway_layout_mode mode);
+
+/**
+ * Compute pending boxes for classic container children.
+ */
+void sway_layout_apply_classic(list_t *children,
+		enum sway_container_layout layout, struct wlr_box *parent);
+
+/**
+ * Compute pending boxes for the workspace's top-level tiling children.
+ */
+void sway_layout_apply_workspace(struct sway_workspace *workspace,
+		struct wlr_box *parent);
+
+#endif

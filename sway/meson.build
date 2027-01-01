@@ -244,6 +244,7 @@ sway_sources = files(
 	'commands/output/color_profile.c',
 
 	'tree/arrange.c',
+	'tree/layout.c',
 	'tree/container.c',
 	'tree/node.c',
 	'tree/root.c',

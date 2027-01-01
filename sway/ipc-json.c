@@ -14,6 +14,7 @@
 #include "sway/ipc-json.h"
 #include "sway/server.h"
 #include "sway/tree/container.h"
+#include "sway/tree/layout.h"
 #include "sway/tree/view.h"
 #include "sway/tree/workspace.h"
 #include "sway/output.h"
@@ -605,12 +606,26 @@ static void ipc_json_describe_workspace(struct sway_workspace *workspace,
 	json_object_object_add(object, "representation", workspace->representation ?
 			json_object_new_string(workspace->representation) : NULL);
 
+	enum sway_container_layout layout = sway_layout_effective_classic_layout(
+		workspace->layout_state.mode, workspace->layout);
 	json_object_object_add(object, "layout",
-			json_object_new_string(
-				ipc_json_layout_description(workspace->layout)));
+			json_object_new_string(ipc_json_layout_description(layout)));
 	json_object_object_add(object, "orientation",
+			json_object_new_string(ipc_json_orientation_description(layout)));
+	json_object_object_add(object, "layout_mode",
 			json_object_new_string(
-				ipc_json_orientation_description(workspace->layout)));
+				sway_layout_mode_name(workspace->layout_state.mode)));
+	json_object_object_add(object, "master_count",
+			json_object_new_int(workspace->layout_state.master_count));
+	json_object_object_add(object, "master_fraction",
+			json_object_new_double(workspace->layout_state.master_fraction));
+	json_object_object_add(object, "master_position",
+			json_object_new_string(sway_master_position_name(
+				workspace->layout_state.master_position)));
+	json_object_object_add(object, "scrolling_extent",
+			json_object_new_double(workspace->layout_state.scrolling_extent));
+	json_object_object_add(object, "scrolling_offset",
+			json_object_new_double(workspace->layout_state.scrolling_offset));
 
 	// Floating
 	json_object *floating_array = json_object_new_array();

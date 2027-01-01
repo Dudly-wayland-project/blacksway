@@ -14,6 +14,7 @@
 #include "sway/output.h"
 #include "sway/server.h"
 #include "sway/tree/container.h"
+#include "sway/tree/layout.h"
 #include "sway/tree/node.h"
 #include "sway/tree/view.h"
 #include "sway/tree/workspace.h"
@@ -110,6 +111,7 @@ static void copy_workspace_state(struct sway_workspace *ws,
 	state->width = ws->width;
 	state->height = ws->height;
 	state->layout = ws->layout;
+	state->layout_state = ws->layout_state;
 
 	state->output = ws->output;
 	if (state->floating) {
@@ -610,7 +612,8 @@ static int container_get_gaps(struct sway_container *con) {
 		if (temp->current.parent) {
 			layout = temp->current.parent->current.layout;
 		} else {
-			layout = ws->current.layout;
+			layout = sway_layout_effective_classic_layout(
+				ws->current.layout_state.mode, ws->current.layout);
 		}
 		if (layout == L_TABBED || layout == L_STACKED) {
 			return 0;
@@ -683,7 +686,9 @@ static void arrange_workspace_floating(struct sway_workspace *ws) {
 
 static void arrange_workspace_tiling(struct sway_workspace *ws,
 		int width, int height) {
-	arrange_children(ws->current.layout, ws->current.tiling,
+	enum sway_container_layout layout = sway_layout_effective_classic_layout(
+		ws->current.layout_state.mode, ws->current.layout);
+	arrange_children(layout, ws->current.tiling,
 		ws->current.focused_inactive_child, ws->layers.tiling,
 		width, height, ws->gaps_inner);
 }

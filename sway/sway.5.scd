@@ -89,8 +89,10 @@ The following commands may only be used in the configuration file.
 	It can be disabled by setting the command to a single dash:
 	_swaynag\_command -_
 
-*workspace_layout* default|stacking|tabbed
-	Specifies the initial layout for new containers in an empty workspace.
+*workspace_layout* default|stacking|tabbed|master|dwindle|scrolling
+	Specifies the initial layout mode for new workspaces. _default_, _stacking_
+	and _tabbed_ use the classic container layouts. _master_, _dwindle_ and
+	_scrolling_ select the corresponding workspace layout mode.
 
 *xwayland* enable|disable|force
 	Enables or disables Xwayland support, which allows X11 applications to be
@@ -227,6 +229,12 @@ set|plus|minus|toggle <amount>
 	The _tabbed_ layout is similar to _stacking_, but the windows’ list is vertically
 	split.
 
+*layout* classic|master|dwindle|scrolling
+	Sets the layout mode of the current workspace. _classic_ restores the saved
+	classic workspace layout, while _master_, _dwindle_ and _scrolling_ select
+	the workspace layout modes built on the ordered tiling list. Classic split,
+	tabbed and stacked containers remain available inside the workspace.
+
 *layout* toggle [split|all]
 	Cycles the layout mode of the focused container though a preset list of
 	layouts. If no argument is given, then it cycles through stacking, tabbed
@@ -235,6 +243,10 @@ set|plus|minus|toggle <amount>
 
 *layout* toggle [split|tabbed|stacking|splitv|splith] [split|tabbed|stacking|splitv|splith]...
 	Cycles the layout mode of the focused container through a list of layouts.
+
+*layout* toggle classic|master|dwindle|scrolling [classic|master|dwindle|scrolling]...
+	Cycles the current workspace layout mode through the listed modes. If the
+	current mode is not in the list, the first listed mode is selected.
 
 *max_render_time* off|<msec>
 	Controls when the relevant application is told to render this window, as a

@@ -185,7 +185,9 @@ void output_enable(struct sway_output *output) {
 		ipc_event_workspace(NULL, ws, "init");
 	}
 
-	if (ws && config->default_orientation == L_NONE) {
+	if (ws && config->default_orientation == L_NONE &&
+			ws->layout_state.mode != SWAY_LAYOUT_MASTER &&
+			ws->layout_state.mode != SWAY_LAYOUT_SCROLLING) {
 		// Since the output transformation and resolution could have changed
 		// due to applying the output config, the previously set layout for the
 		// created workspace may not be correct for `default_orientation auto`

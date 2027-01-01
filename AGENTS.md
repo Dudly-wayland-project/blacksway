@@ -103,6 +103,17 @@ Every change must preserve or improve:
     on finish/cancel/destroy paths.
   - Popup capture extras use `skip_render` on popup nodes; ensure extra
     listeners are removed before either the popup or effect tree is destroyed.
+- **Workspace layout modes** (`include/sway/tree/layout.h`,
+  `sway/tree/layout.c`)
+  - Workspace layout mode and parameters live in `workspace->layout_state`;
+    keep the matching snapshot field in `sway_workspace_state` updated so
+    transactions and rendering use the same state.
+  - Geometry shared by arrangement and transactions belongs in
+    `sway/tree/layout.c`; avoid duplicating layout algorithms in
+    `arrange.c` and `transaction.c`.
+  - Mode conversion must preserve tile order and focus, never flatten a
+    fullscreen container, and must restore the saved classic layout when
+    returning to classic mode.
 - **NVIDIA DRM detection** (`sway/nvidia.c`)
   - `sway_renderer_is_nvidia()` checks the renderer DRM fd driver name; keep it
     free of rendering-side effects.

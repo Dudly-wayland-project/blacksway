@@ -16,6 +16,7 @@
 #include "stringop.h"
 #include "swaynag.h"
 #include "tree/container.h"
+#include "tree/layout.h"
 #include "sway/input/tablet.h"
 #include "sway/tree/root.h"
 #include "wlr-layer-shell-unstable-v1-protocol.h"
@@ -520,6 +521,7 @@ struct sway_config {
 	char *floating_scroll_right_cmd;
 	enum sway_container_layout default_orientation;
 	enum sway_container_layout default_layout;
+	enum sway_layout_mode default_layout_mode;
 	char *font; // Used for IPC.
 	PangoFontDescription *font_description; // Used internally for rendering and validating.
 	int font_height;

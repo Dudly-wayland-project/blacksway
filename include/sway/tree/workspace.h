@@ -6,6 +6,7 @@
 #include <wlr/types/wlr_ext_workspace_v1.h>
 #include "sway/config.h"
 #include "sway/tree/container.h"
+#include "sway/tree/layout.h"
 #include "sway/tree/node.h"
 
 struct sway_view;
@@ -15,6 +16,7 @@ struct sway_workspace_state {
 	double x, y;
 	int width, height;
 	enum sway_container_layout layout;
+	struct sway_layout_state layout_state;
 	struct sway_output *output;
 	list_t *floating;
 	list_t *tiling;
@@ -40,6 +42,7 @@ struct sway_workspace {
 	int width, height;
 	enum sway_container_layout layout;
 	enum sway_container_layout prev_split_layout;
+	struct sway_layout_state layout_state;
 
 	struct side_gaps current_gaps;
 	int gaps_inner;

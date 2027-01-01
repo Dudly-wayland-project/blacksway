@@ -5,6 +5,7 @@
 #include "sway/output.h"
 #include "sway/tree/arrange.h"
 #include "sway/tree/container.h"
+#include "sway/tree/layout.h"
 #include "sway/tree/workspace.h"
 #include "log.h"
 
@@ -22,9 +23,10 @@ static enum sway_container_layout parse_layout_string(char *s) {
 }
 
 static const char expected_syntax[] =
-	"Expected 'layout default|tabbed|stacking|splitv|splith' or "
+	"Expected 'layout default|tabbed|stacking|splitv|splith|"
+	"classic|master|dwindle|scrolling' or "
 	"'layout toggle [split|all]' or "
-	"'layout toggle [split|tabbed|stacking|splitv|splith] [split|tabbed|stacking|splitv|splith]...'";
+	"'layout toggle [split|tabbed|stacking|splitv|splith|master|dwindle|scrolling] ...'";
 
 static enum sway_container_layout toggle_split_layout(
 		enum sway_container_layout layout,
@@ -114,6 +116,55 @@ static enum sway_container_layout get_layout(int argc, char **argv,
 	return L_NONE;
 }
 
+static void arrange_for_layout_change(struct sway_workspace *workspace) {
+	if (root->fullscreen_global) {
+		arrange_root();
+	} else {
+		arrange_workspace(workspace);
+	}
+}
+
+static struct cmd_results *set_workspace_layout_mode(
+		struct sway_workspace *workspace, enum sway_layout_mode mode) {
+	if (workspace->layout_state.mode == mode) {
+		return cmd_results_new(CMD_SUCCESS, NULL);
+	}
+	sway_layout_set_workspace_mode(workspace, mode);
+	arrange_for_layout_change(workspace);
+	return cmd_results_new(CMD_SUCCESS, NULL);
+}
+
+static bool is_workspace_mode_toggle(int argc, char **argv) {
+	if (argc < 2 || strcasecmp(argv[0], "toggle") != 0) {
+		return false;
+	}
+	for (int i = 1; i < argc; ++i) {
+		enum sway_layout_mode mode;
+		if (!sway_layout_mode_from_name(argv[i], &mode)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+static enum sway_layout_mode next_workspace_mode(int argc, char **argv,
+		enum sway_layout_mode current) {
+	int current_index = -1;
+	for (int i = 1; i < argc; ++i) {
+		enum sway_layout_mode mode;
+		if (sway_layout_mode_from_name(argv[i], &mode) &&
+				mode == current) {
+			current_index = i;
+			break;
+		}
+	}
+	int next_index = current_index == -1 ? 1 :
+		current_index + 1 < argc ? current_index + 1 : 1;
+	enum sway_layout_mode next = SWAY_LAYOUT_CLASSIC;
+	sway_layout_mode_from_name(argv[next_index], &next);
+	return next;
+}
+
 struct cmd_results *cmd_layout(int argc, char **argv) {
 	struct cmd_results *error = NULL;
 	if ((error = checkarg(argc, "layout", EXPECTED_AT_LEAST, 1))) {
@@ -125,6 +176,17 @@ struct cmd_results *cmd_layout(int argc, char **argv) {
 	}
 	struct sway_container *container = config->handler_context.container;
 	struct sway_workspace *workspace = config->handler_context.workspace;
+
+	enum sway_layout_mode workspace_mode;
+	if (argc == 1 &&
+			sway_layout_mode_from_name(argv[0], &workspace_mode)) {
+		return set_workspace_layout_mode(workspace, workspace_mode);
+	}
+	if (is_workspace_mode_toggle(argc, argv)) {
+		enum sway_layout_mode next = next_workspace_mode(argc, argv,
+			workspace->layout_state.mode);
+		return set_workspace_layout_mode(workspace, next);
+	}
 
 	if (container && container_is_floating(container)) {
 		return cmd_results_new(CMD_FAILURE,
@@ -168,31 +230,35 @@ struct cmd_results *cmd_layout(int argc, char **argv) {
 	if (new_layout == L_NONE) {
 		return cmd_results_new(CMD_INVALID, "%s", expected_syntax);
 	}
-	if (new_layout != old_layout) {
+	if (new_layout != old_layout ||
+			(!container && workspace->layout_state.mode != SWAY_LAYOUT_CLASSIC)) {
 		if (container) {
 			if (old_layout != L_TABBED && old_layout != L_STACKED) {
 				container->prev_split_layout = old_layout;
 			}
 			container->pending.layout = new_layout;
 			container_update_representation(container);
-		} else if (config->handler_context.container) {
-			// i3 avoids changing workspace layouts with a new container
-			// https://github.com/i3/i3/blob/3cd1c45eba6de073bc4300eebb4e1cc1a0c4479a/src/con.c#L1817
-			container = workspace_wrap_children(workspace);
-			container->pending.layout = new_layout;
-			container_update_representation(container);
 		} else {
-			if (old_layout != L_TABBED && old_layout != L_STACKED) {
-				workspace->prev_split_layout = old_layout;
+			if (workspace->layout_state.mode != SWAY_LAYOUT_CLASSIC) {
+				sway_layout_set_workspace_mode(workspace,
+					SWAY_LAYOUT_CLASSIC);
 			}
-			workspace->layout = new_layout;
-			workspace_update_representation(workspace);
+			if (config->handler_context.container) {
+				// i3 avoids changing workspace layouts with a new container
+				// https://github.com/i3/i3/blob/3cd1c45eba6de073bc4300eebb4e1cc1a0c4479a/src/con.c#L1817
+				container = workspace_wrap_children(workspace);
+				container->pending.layout = new_layout;
+				container_update_representation(container);
+			} else {
+				enum sway_container_layout current = workspace->layout;
+				if (current != L_TABBED && current != L_STACKED) {
+					workspace->prev_split_layout = current;
+				}
+				workspace->layout = new_layout;
+				workspace_update_representation(workspace);
+			}
 		}
-		if (root->fullscreen_global) {
-			arrange_root();
-		} else {
-			arrange_workspace(workspace);
-		}
+		arrange_for_layout_change(workspace);
 	}
 
 	return cmd_results_new(CMD_SUCCESS, NULL);
