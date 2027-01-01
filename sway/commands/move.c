@@ -14,6 +14,7 @@
 #include "sway/server.h"
 #include "sway/tree/arrange.h"
 #include "sway/tree/container.h"
+#include "sway/tree/layout.h"
 #include "sway/tree/root.h"
 #include "sway/tree/workspace.h"
 #include "stringop.h"
@@ -711,6 +712,23 @@ static struct cmd_results *cmd_move_in_direction(
 	}
 	struct sway_workspace *old_ws = container->pending.workspace;
 	struct sway_container *old_parent = container->pending.parent;
+
+	if (old_ws && old_ws->layout_state.mode == SWAY_LAYOUT_MASTER &&
+			container->pending.parent == NULL &&
+			!container_is_floating(container)) {
+		if (sway_layout_master_move(old_ws, container, direction)) {
+			if (root->fullscreen_global) {
+				arrange_root();
+			} else {
+				arrange_workspace(old_ws);
+			}
+			if (container->view) {
+				ipc_event_window(container, "move");
+			}
+			container_end_mouse_operation(container);
+		}
+		return cmd_results_new(CMD_SUCCESS, NULL);
+	}
 
 	if (!container_move_in_direction(container, direction)) {
 		// Container didn't move

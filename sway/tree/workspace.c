@@ -223,6 +223,12 @@ struct sway_workspace *workspace_create(struct sway_output *output,
 		config->dwindle_preserve_split;
 	ws->layout_state.dwindle_new_toward_cursor =
 		config->dwindle_new_toward_cursor;
+	ws->layout_state.master_count = config->master_count;
+	ws->layout_state.master_fraction = config->master_fraction;
+	ws->layout_state.master_position = config->master_position;
+	ws->layout_state.master_new_on_top = config->master_new_on_top;
+	ws->layout_state.master_new_becomes_master =
+		config->master_new_becomes_master;
 	if (ws->layout_state.mode == SWAY_LAYOUT_MASTER ||
 			ws->layout_state.mode == SWAY_LAYOUT_SCROLLING) {
 		ws->layout_state.classic_layout = ws->layout;

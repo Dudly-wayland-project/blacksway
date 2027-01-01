@@ -900,9 +900,14 @@ void view_map(struct sway_view *view, struct wlr_surface *wlr_surface,
 	bool inserted = false;
 	bool wants_floating = view->impl->wants_floating &&
 		view->impl->wants_floating(view);
-	if (target_sibling && ws && !wants_floating) {
-		inserted = sway_layout_dwindle_insert(ws, target_sibling,
-			container);
+	if (ws && !wants_floating) {
+		if (target_sibling) {
+			inserted = sway_layout_dwindle_insert(ws, target_sibling,
+				container);
+		}
+		if (!inserted) {
+			inserted = sway_layout_master_insert(ws, container);
+		}
 	}
 	if (!inserted) {
 		if (target_sibling) {

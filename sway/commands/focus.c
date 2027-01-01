@@ -1,4 +1,5 @@
 #include <float.h>
+#include <math.h>
 #include <strings.h>
 #include <wlr/types/wlr_output_layout.h>
 #include "log.h"
@@ -9,6 +10,7 @@
 #include "sway/output.h"
 #include "sway/tree/arrange.h"
 #include "sway/tree/root.h"
+#include "sway/tree/layout.h"
 #include "sway/tree/view.h"
 #include "sway/tree/workspace.h"
 #include "stringop.h"
@@ -221,6 +223,92 @@ static struct sway_node *node_get_in_direction_tiling(
 	}
 
 	return NULL;
+}
+
+static bool ranges_overlap(double a_start, double a_end,
+		double b_start, double b_end) {
+	return fmin(a_end, b_end) > fmax(a_start, b_start);
+}
+
+static struct sway_node *node_get_in_direction_master(
+		struct sway_workspace *ws, struct sway_container *container,
+		struct sway_seat *seat, enum wlr_direction dir) {
+	if (!ws || !container ||
+			ws->layout_state.mode != SWAY_LAYOUT_MASTER ||
+			container_is_floating(container) ||
+			container->pending.parent != NULL) {
+		return NULL;
+	}
+	double cx = container->pending.x + container->pending.width / 2.0;
+	double cy = container->pending.y + container->pending.height / 2.0;
+	struct sway_container *best = NULL;
+	double best_primary = DBL_MAX;
+	double best_secondary = DBL_MAX;
+	for (int i = 0; i < ws->tiling->length; ++i) {
+		struct sway_container *candidate = ws->tiling->items[i];
+		if (candidate == container) {
+			continue;
+		}
+		double ox = candidate->pending.x + candidate->pending.width / 2.0;
+		double oy = candidate->pending.y + candidate->pending.height / 2.0;
+		bool matches = false;
+		double primary = 0;
+		double secondary = 0;
+		switch (dir) {
+		case WLR_DIRECTION_LEFT:
+			matches = ox < cx && ranges_overlap(
+				container->pending.y,
+				container->pending.y + container->pending.height,
+				candidate->pending.y,
+				candidate->pending.y + candidate->pending.height);
+			primary = cx - ox;
+			secondary = fabs(cy - oy);
+			break;
+		case WLR_DIRECTION_RIGHT:
+			matches = ox > cx && ranges_overlap(
+				container->pending.y,
+				container->pending.y + container->pending.height,
+				candidate->pending.y,
+				candidate->pending.y + candidate->pending.height);
+			primary = ox - cx;
+			secondary = fabs(cy - oy);
+			break;
+		case WLR_DIRECTION_UP:
+			matches = oy < cy && ranges_overlap(
+				container->pending.x,
+				container->pending.x + container->pending.width,
+				candidate->pending.x,
+				candidate->pending.x + candidate->pending.width);
+			primary = cy - oy;
+			secondary = fabs(cx - ox);
+			break;
+		case WLR_DIRECTION_DOWN:
+			matches = oy > cy && ranges_overlap(
+				container->pending.x,
+				container->pending.x + container->pending.width,
+				candidate->pending.x,
+				candidate->pending.x + candidate->pending.width);
+			primary = oy - cy;
+			secondary = fabs(cx - ox);
+			break;
+		}
+		if (!matches) {
+			continue;
+		}
+		if (primary < best_primary - 1.0 ||
+				(fabs(primary - best_primary) <= 1.0 &&
+					secondary < best_secondary)) {
+			best = candidate;
+			best_primary = primary;
+			best_secondary = secondary;
+		}
+	}
+	if (!best) {
+		return NULL;
+	}
+	struct sway_container *view =
+		seat_get_focus_inactive_view(seat, &best->node);
+	return view ? &view->node : &best->node;
 }
 
 static struct sway_node *node_get_in_direction_floating(
@@ -455,7 +543,12 @@ struct cmd_results *cmd_focus(int argc, char **argv) {
 		return cmd_results_new(CMD_FAILURE, "");
 	}
 	struct sway_node *next_focus = NULL;
-	if (container_is_floating(container) &&
+	if (!container_is_floating(container) && workspace &&
+			workspace->layout_state.mode == SWAY_LAYOUT_MASTER &&
+			container->pending.parent == NULL) {
+		next_focus = node_get_in_direction_master(workspace, container,
+			seat, direction);
+	} else if (container_is_floating(container) &&
 			container->pending.fullscreen_mode == FULLSCREEN_NONE) {
 		next_focus = node_get_in_direction_floating(container, seat, direction);
 	} else {

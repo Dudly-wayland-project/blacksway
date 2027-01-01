@@ -114,6 +114,10 @@ Every change must preserve or improve:
   - Mode conversion must preserve tile order and focus, never flatten a
     fullscreen container, and must restore the saved classic layout when
     returning to classic mode.
+  - Master layout uses `workspace->tiling` order: the first
+    `master_count` tiles are in the master area and the rest form the stack.
+    Reset stale row fractions when tiles cross areas or change position, and
+    keep transaction scene arrangement aligned with the pending boxes.
 - **NVIDIA DRM detection** (`sway/nvidia.c`)
   - `sway_renderer_is_nvidia()` checks the renderer DRM fd driver name; keep it
     free of rendering-side effects.

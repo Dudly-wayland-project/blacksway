@@ -8,6 +8,7 @@
 #include <wlr/util/edges.h>
 #include "sway/commands.h"
 #include "sway/tree/arrange.h"
+#include "sway/tree/layout.h"
 #include "sway/tree/view.h"
 #include "sway/tree/workspace.h"
 #include "log.h"
@@ -66,6 +67,15 @@ struct sway_container *container_find_resize_parent(struct sway_container *con,
 void container_resize_tiled(struct sway_container *con,
 		uint32_t axis, int amount) {
 	if (!con) {
+		return;
+	}
+
+	struct sway_workspace *master_ws = con->pending.workspace;
+	if (con->pending.parent == NULL && master_ws &&
+			master_ws->layout_state.mode == SWAY_LAYOUT_MASTER &&
+			!container_is_floating_or_child(con) &&
+			sway_layout_master_resize(master_ws, con, axis, amount)) {
+		arrange_workspace(master_ws);
 		return;
 	}
 
@@ -272,9 +282,15 @@ static struct cmd_results *resize_adjust_tiled(uint32_t axis,
 
 	double old_width = current->width_fraction;
 	double old_height = current->height_fraction;
+	struct sway_workspace *workspace = current->pending.workspace;
+	double old_master_fraction = workspace ?
+		workspace->layout_state.master_fraction : 0;
 	container_resize_tiled(current, axis, amount->amount);
+	bool master_changed = workspace &&
+		workspace->layout_state.mode == SWAY_LAYOUT_MASTER &&
+		workspace->layout_state.master_fraction != old_master_fraction;
 	if (current->width_fraction == old_width &&
-			current->height_fraction == old_height) {
+			current->height_fraction == old_height && !master_changed) {
 		return cmd_results_new(CMD_INVALID, "Cannot resize any further");
 	}
 	return cmd_results_new(CMD_SUCCESS, NULL);

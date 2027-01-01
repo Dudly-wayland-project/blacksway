@@ -93,4 +93,22 @@ bool sway_layout_dwindle_insert(struct sway_workspace *workspace,
 		struct sway_container *focused,
 		struct sway_container *new_container);
 
+/**
+ * Insert a new tiled window into a master workspace.
+ */
+bool sway_layout_master_insert(struct sway_workspace *workspace,
+		struct sway_container *new_container);
+
+/**
+ * Move a top-level master workspace tile in a direction.
+ */
+bool sway_layout_master_move(struct sway_workspace *workspace,
+		struct sway_container *container, enum wlr_direction direction);
+
+/**
+ * Resize the focused top-level master workspace tile.
+ */
+bool sway_layout_master_resize(struct sway_workspace *workspace,
+		struct sway_container *container, uint32_t axis, int amount);
+
 #endif

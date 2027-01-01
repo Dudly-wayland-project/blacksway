@@ -524,6 +524,11 @@ struct sway_config {
 	enum sway_layout_mode default_layout_mode;
 	bool dwindle_preserve_split;
 	bool dwindle_new_toward_cursor;
+	int master_count;
+	double master_fraction;
+	enum sway_master_position master_position;
+	bool master_new_on_top;
+	bool master_new_becomes_master;
 	char *font; // Used for IPC.
 	PangoFontDescription *font_description; // Used internally for rendering and validating.
 	int font_height;

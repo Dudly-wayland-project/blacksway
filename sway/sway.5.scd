@@ -232,9 +232,10 @@ set|plus|minus|toggle <amount>
 *layout* classic|master|dwindle|scrolling
 	Sets the layout mode of the current workspace. _classic_ restores the saved
 	classic workspace layout. _dwindle_ splits new windows along the focused
-	tile's longer edge. _master_ and _scrolling_ select the workspace layout
-	modes built on the ordered tiling list. Classic split, tabbed and stacked
-	containers remain available inside the workspace.
+	tile's longer edge. _master_ keeps master tiles in the first area and the
+	remaining tiles in the stack. _scrolling_ selects the ordered strip layout.
+	Classic split, tabbed and stacked containers remain available inside the
+	workspace.
 
 *layout* toggle [split|all]
 	Cycles the layout mode of the focused container though a preset list of
@@ -248,6 +249,27 @@ set|plus|minus|toggle <amount>
 *layout* toggle classic|master|dwindle|scrolling [classic|master|dwindle|scrolling]...
 	Cycles the current workspace layout mode through the listed modes. If the
 	current mode is not in the list, the first listed mode is selected.
+
+*master_count* <n>|increase|decrease
+	Sets the number of master tiles in the current master workspace, or moves
+	the master/stack boundary one tile with _increase_ or _decrease_. The first
+	tiles in workspace order form the master area. Values are clamped to the
+	number of tiles in the layout; the configured maximum is 1024.
+
+*master_fraction* <0.1..0.9>
+	Sets the fraction of the workspace width used by the master area.
+
+*master_new_becomes_master* yes|no
+	When enabled, a new window becomes the first master tile instead of joining
+	the stack.
+
+*master_new_on_top* yes|no
+	When enabled, a new stack window is inserted at the top of the stack;
+	otherwise it is appended at the bottom. Default is _yes_.
+
+*master_position* left|right|center
+	Places the master area on the left, right, or between two balanced stack
+	columns. Default is _left_.
 
 *max_render_time* off|<msec>
 	Controls when the relevant application is told to render this window, as a

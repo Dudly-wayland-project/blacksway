@@ -4,6 +4,7 @@
 #include <string.h>
 #include <strings.h>
 #include <wlr/util/box.h>
+#include <wlr/util/edges.h>
 #include "sway/tree/arrange.h"
 #include "sway/tree/container.h"
 #include "sway/tree/layout.h"
@@ -234,6 +235,209 @@ void sway_layout_apply_classic(list_t *children,
 	}
 }
 
+static int master_clamped_count(const struct sway_workspace *workspace) {
+	int count = workspace->tiling->length;
+	int master_count = workspace->layout_state.master_count;
+	if (master_count < 1) {
+		master_count = 1;
+	}
+	if (master_count > count) {
+		master_count = count;
+	}
+	return master_count;
+}
+
+static void apply_vertical_range(list_t *children, int start, int count,
+		struct wlr_box *parent, double inner_gap) {
+	if (count <= 0) {
+		return;
+	}
+	int new_children = 0;
+	double current_height_fraction = 0;
+	for (int i = start; i < start + count; ++i) {
+		struct sway_container *child = children->items[i];
+		current_height_fraction += child->height_fraction;
+		if (child->height_fraction <= 0) {
+			new_children += 1;
+		}
+	}
+	double total_height_fraction = 0;
+	for (int i = start; i < start + count; ++i) {
+		struct sway_container *child = children->items[i];
+		if (child->height_fraction <= 0) {
+			if (current_height_fraction <= 0) {
+				child->height_fraction = 1.0;
+			} else if (count > new_children) {
+				child->height_fraction = current_height_fraction /
+					(count - new_children);
+			} else {
+				child->height_fraction = current_height_fraction;
+			}
+		}
+		total_height_fraction += child->height_fraction;
+	}
+	if (total_height_fraction <= 0) {
+		for (int i = start; i < start + count; ++i) {
+			struct sway_container *child = children->items[i];
+			child->height_fraction = 1.0;
+		}
+		total_height_fraction = count;
+	}
+	for (int i = start; i < start + count; ++i) {
+		struct sway_container *child = children->items[i];
+		child->height_fraction /= total_height_fraction;
+	}
+
+	double total_gap = fmin(inner_gap * (count - 1),
+		fmax(0, parent->height - MIN_SANE_H * count));
+	double child_total_height = parent->height - total_gap;
+	double gap = count > 1 ? floor(total_gap / (count - 1)) : 0;
+	double child_y = parent->y;
+	for (int i = start; i < start + count; ++i) {
+		struct sway_container *child = children->items[i];
+		child->child_total_height = child_total_height;
+		child->pending.x = parent->x;
+		child->pending.y = child_y;
+		child->pending.width = parent->width;
+		child->pending.height = round(child->height_fraction *
+			child_total_height);
+		if (i == start + count - 1) {
+			child->pending.height = parent->y + parent->height -
+				child->pending.y;
+		}
+		if (child->pending.width < 10 || child->pending.height < 10) {
+			child->pending.width = 0;
+			child->pending.height = 0;
+		}
+		child_y += child->pending.height + gap;
+	}
+}
+
+static void apply_master_layout(struct sway_workspace *workspace,
+		struct wlr_box *parent) {
+	int count = workspace->tiling->length;
+	if (count == 0) {
+		return;
+	}
+	int master_count = master_clamped_count(workspace);
+	if (master_count < 1) {
+		master_count = 1;
+	}
+	int stack_count = count - master_count;
+	double gap = workspace->gaps_inner;
+
+	if (stack_count <= 0) {
+		apply_vertical_range(workspace->tiling, 0, master_count, parent, gap);
+		return;
+	}
+
+	double fraction = workspace->layout_state.master_fraction;
+	if (fraction < 0.1 || fraction > 0.9) {
+		fraction = fmin(0.9, fmax(0.1, fraction));
+	}
+
+	enum sway_master_position pos = workspace->layout_state.master_position;
+	if (pos == SWAY_MASTER_CENTER) {
+		int left_count = (stack_count + 1) / 2;
+		int right_count = stack_count - left_count;
+		double total_gap = fmin(gap * 2,
+			fmax(0, parent->width - MIN_SANE_W * 3));
+		gap = floor(total_gap / 2);
+		double usable = parent->width - total_gap;
+		if (left_count > 0 && right_count > 0) {
+			double master_width = round(usable * fraction);
+			double side_width = round((usable - master_width) / 2.0);
+			struct wlr_box left_box = {
+				.x = parent->x, .y = parent->y,
+				.width = side_width, .height = parent->height,
+			};
+			struct wlr_box master_box = {
+				.x = parent->x + side_width + gap, .y = parent->y,
+				.width = master_width, .height = parent->height,
+			};
+			struct wlr_box right_box = {
+				.x = master_box.x + master_width + gap, .y = parent->y,
+				.width = parent->x + parent->width -
+					(master_box.x + master_width + gap),
+				.height = parent->height,
+			};
+			apply_vertical_range(workspace->tiling, master_count,
+				left_count, &left_box, workspace->gaps_inner);
+			apply_vertical_range(workspace->tiling, 0,
+				master_count, &master_box, workspace->gaps_inner);
+			apply_vertical_range(workspace->tiling,
+				master_count + left_count, right_count,
+				&right_box, workspace->gaps_inner);
+		} else {
+			double single_gap = fmin(gap,
+				fmax(0, parent->width - MIN_SANE_W * 2));
+			double usable_single = parent->width - single_gap;
+			double master_width = round(usable_single * fraction);
+			double master_x = parent->x +
+				(usable_single - master_width) / 2.0;
+			struct wlr_box master_box = {
+				.x = master_x, .y = parent->y,
+				.width = master_width, .height = parent->height,
+			};
+			struct wlr_box stack_box;
+			if (left_count > 0) {
+				stack_box = (struct wlr_box){
+					.x = parent->x, .y = parent->y,
+					.width = fmax(0, master_x - single_gap - parent->x),
+					.height = parent->height,
+				};
+				apply_vertical_range(workspace->tiling, master_count,
+					left_count, &stack_box, workspace->gaps_inner);
+			} else {
+				stack_box = (struct wlr_box){
+					.x = master_x + master_width + single_gap,
+					.y = parent->y,
+					.width = fmax(0, parent->x + parent->width -
+						(master_x + master_width + single_gap)),
+					.height = parent->height,
+				};
+				apply_vertical_range(workspace->tiling, master_count,
+					right_count, &stack_box, workspace->gaps_inner);
+			}
+			apply_vertical_range(workspace->tiling, 0,
+				master_count, &master_box, workspace->gaps_inner);
+		}
+		return;
+	}
+
+	double total_gap = fmin(gap,
+		fmax(0, parent->width - MIN_SANE_W * 2));
+	gap = total_gap;
+	double usable = parent->width - total_gap;
+	double master_width = round(usable * fraction);
+	double stack_width = usable - master_width;
+	struct wlr_box master_box;
+	struct wlr_box stack_box;
+	if (pos == SWAY_MASTER_RIGHT) {
+		stack_box = (struct wlr_box){
+			.x = parent->x, .y = parent->y,
+			.width = stack_width, .height = parent->height,
+		};
+		master_box = (struct wlr_box){
+			.x = parent->x + stack_width + gap, .y = parent->y,
+			.width = master_width, .height = parent->height,
+		};
+	} else {
+		master_box = (struct wlr_box){
+			.x = parent->x, .y = parent->y,
+			.width = master_width, .height = parent->height,
+		};
+		stack_box = (struct wlr_box){
+			.x = parent->x + master_width + gap, .y = parent->y,
+			.width = stack_width, .height = parent->height,
+		};
+	}
+	apply_vertical_range(workspace->tiling, 0, master_count,
+		&master_box, workspace->gaps_inner);
+	apply_vertical_range(workspace->tiling, master_count, stack_count,
+		&stack_box, workspace->gaps_inner);
+}
+
 void sway_layout_apply_workspace(struct sway_workspace *workspace,
 		struct wlr_box *parent) {
 	switch (workspace->layout_state.mode) {
@@ -243,9 +447,10 @@ void sway_layout_apply_workspace(struct sway_workspace *workspace,
 			parent);
 		break;
 	case SWAY_LAYOUT_MASTER:
+		apply_master_layout(workspace, parent);
+		break;
 	case SWAY_LAYOUT_SCROLLING:
-		// The dedicated master/scrolling geometry engines are added in later
-		// phases. Keep the ordered children visible in the meantime.
+		// The dedicated scrolling geometry engine is added in a later phase.
 		sway_layout_apply_classic(workspace->tiling, L_HORIZ, parent);
 		break;
 	}
@@ -394,6 +599,12 @@ void sway_layout_set_workspace_mode(struct sway_workspace *workspace,
 	if (mode == SWAY_LAYOUT_DWINDLE) {
 		workspace->layout_state.dwindle_fixed_split = false;
 	}
+	if (mode == SWAY_LAYOUT_MASTER && old_mode != SWAY_LAYOUT_MASTER) {
+		for (int i = 0; i < workspace->tiling->length; ++i) {
+			struct sway_container *child = workspace->tiling->items[i];
+			child->height_fraction = 0;
+		}
+	}
 	workspace_update_representation(workspace);
 	node_set_dirty(&workspace->node);
 }
@@ -530,6 +741,223 @@ bool sway_layout_dwindle_insert(struct sway_workspace *workspace,
 		container_add_child(split, new_container);
 	}
 	workspace_update_representation(workspace);
+	node_set_dirty(&workspace->node);
+	return true;
+}
+
+
+bool sway_layout_master_insert(struct sway_workspace *workspace,
+		struct sway_container *new_container) {
+	if (!workspace || !new_container ||
+			workspace->layout_state.mode != SWAY_LAYOUT_MASTER ||
+			new_container->pending.parent ||
+			new_container->pending.workspace) {
+		return false;
+	}
+	int count = workspace->tiling->length;
+	int master_count = master_clamped_count(workspace);
+	int index;
+	if (workspace->layout_state.master_new_becomes_master) {
+		if (master_count >= 1 && count >= master_count) {
+			struct sway_container *demoted =
+				workspace->tiling->items[master_count - 1];
+			demoted->height_fraction = 0;
+		}
+		index = 0;
+	} else if (workspace->layout_state.master_new_on_top) {
+		index = master_count > count ? count : master_count;
+	} else {
+		index = count;
+	}
+	workspace_insert_tiling_direct(workspace, new_container, index);
+	return true;
+}
+
+static bool list_move_index(list_t *list, int from, int to) {
+	if (from == to || from < 0 || to < 0 ||
+			from >= (int)list->length || to >= (int)list->length) {
+		return false;
+	}
+	void *item = list->items[from];
+	list_del(list, from);
+	list_insert(list, to, item);
+	return true;
+}
+
+bool sway_layout_master_move(struct sway_workspace *workspace,
+		struct sway_container *container, enum wlr_direction direction) {
+	if (!workspace || !container ||
+			workspace->layout_state.mode != SWAY_LAYOUT_MASTER ||
+			container->pending.parent != NULL ||
+			container->pending.workspace != workspace) {
+		return false;
+	}
+	int n = workspace->tiling->length;
+	int index = list_find(workspace->tiling, container);
+	if (index < 0 || n <= 1) {
+		return false;
+	}
+	int master_count = master_clamped_count(workspace);
+	int stack_count = n - master_count;
+	bool in_master = index < master_count;
+	int start, count;
+	if (in_master) {
+		start = 0;
+		count = master_count;
+	} else if (workspace->layout_state.master_position != SWAY_MASTER_CENTER) {
+		start = master_count;
+		count = stack_count;
+	} else {
+		int left_count = (stack_count + 1) / 2;
+		int stack_index = index - master_count;
+		if (stack_index < left_count) {
+			start = master_count;
+			count = left_count;
+		} else {
+			start = master_count + left_count;
+			count = stack_count - left_count;
+		}
+	}
+
+	if (direction == WLR_DIRECTION_UP || direction == WLR_DIRECTION_DOWN) {
+		int target = index + (direction == WLR_DIRECTION_UP ? -1 : 1);
+		if (target < start || target >= start + count) {
+			return false;
+		}
+		if (!list_move_index(workspace->tiling, index, target)) {
+			return false;
+		}
+		workspace_update_representation(workspace);
+		node_set_dirty(&workspace->node);
+		node_set_dirty(&container->node);
+		return true;
+	}
+
+	bool left = direction == WLR_DIRECTION_LEFT;
+	enum sway_master_position pos = workspace->layout_state.master_position;
+	if (in_master) {
+		if (stack_count <= 0) {
+			return false;
+		}
+		if (pos == SWAY_MASTER_LEFT && left) {
+			return false;
+		}
+		if (pos == SWAY_MASTER_RIGHT && !left) {
+			return false;
+		}
+		int target;
+		if (pos == SWAY_MASTER_CENTER) {
+			target = left ? master_count : n - 1;
+		} else {
+			target = master_count;
+		}
+		if (!list_move_index(workspace->tiling, index, target)) {
+			return false;
+		}
+		container->height_fraction = 0;
+	} else {
+		if (pos == SWAY_MASTER_LEFT && !left) {
+			return false;
+		}
+		if (pos == SWAY_MASTER_RIGHT && left) {
+			return false;
+		}
+		int target = master_count - 1;
+		if (!list_move_index(workspace->tiling, index, target)) {
+			return false;
+		}
+		container->height_fraction = 0;
+	}
+	workspace_update_representation(workspace);
+	node_set_dirty(&workspace->node);
+	node_set_dirty(&container->node);
+	return true;
+}
+
+bool sway_layout_master_resize(struct sway_workspace *workspace,
+		struct sway_container *container, uint32_t axis, int amount) {
+	if (!workspace || !container ||
+			workspace->layout_state.mode != SWAY_LAYOUT_MASTER ||
+			container->pending.parent != NULL ||
+			container->pending.workspace != workspace) {
+		return false;
+	}
+	int n = workspace->tiling->length;
+	int index = list_find(workspace->tiling, container);
+	if (index < 0 || n <= 0) {
+		return false;
+	}
+	int master_count = master_clamped_count(workspace);
+	bool in_master = index < master_count;
+	bool horizontal = axis & (WLR_EDGE_LEFT | WLR_EDGE_RIGHT);
+	if (horizontal) {
+		if (n <= master_count || workspace->width <= 0) {
+			return false;
+		}
+		double fraction = workspace->layout_state.master_fraction;
+		if (fraction < 0.1 || fraction > 0.9) {
+			fraction = fmin(0.9, fmax(0.1, fraction));
+		}
+		double delta = (double)amount / workspace->width;
+		if (!in_master) {
+			delta = -delta;
+		}
+		double new_fraction = fmin(0.9, fmax(0.1, fraction + delta));
+		if (fabs(new_fraction - fraction) < 1e-9) {
+			return false;
+		}
+		workspace->layout_state.master_fraction = new_fraction;
+		node_set_dirty(&workspace->node);
+		return true;
+	}
+
+	int start, count;
+	if (in_master) {
+		start = 0;
+		count = master_count;
+	} else {
+		int stack_count = n - master_count;
+		if (workspace->layout_state.master_position == SWAY_MASTER_CENTER) {
+			int left_count = (stack_count + 1) / 2;
+			int stack_index = index - master_count;
+			if (stack_index < left_count) {
+				start = master_count;
+				count = left_count;
+			} else {
+				start = master_count + left_count;
+				count = stack_count - left_count;
+			}
+		} else {
+			start = master_count;
+			count = stack_count;
+		}
+	}
+	if (count <= 1 || container->child_total_height <= 0) {
+		return false;
+	}
+	int sibling_amount = ceil((double)amount / (double)(count - 1));
+	for (int i = start; i < start + count; ++i) {
+		struct sway_container *child = workspace->tiling->items[i];
+		double change = child == container ? amount : -sibling_amount;
+		if (child->pending.height + change < MIN_SANE_H) {
+			return false;
+		}
+	}
+	for (int i = start; i < start + count; ++i) {
+		struct sway_container *child = workspace->tiling->items[i];
+		child->height_fraction = child->child_total_height > 0 ?
+			child->pending.height / child->child_total_height :
+			child->height_fraction;
+	}
+	double amount_fraction = (double)amount / container->child_total_height;
+	double sibling_amount_fraction =
+		amount_fraction / (double)(count - 1);
+	for (int i = start; i < start + count; ++i) {
+		struct sway_container *child = workspace->tiling->items[i];
+		child->height_fraction += child == container ?
+			amount_fraction : -sibling_amount_fraction;
+	}
+	node_set_dirty(&container->node);
 	node_set_dirty(&workspace->node);
 	return true;
 }

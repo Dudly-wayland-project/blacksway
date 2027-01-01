@@ -622,6 +622,12 @@ static void ipc_json_describe_workspace(struct sway_workspace *workspace,
 	json_object_object_add(object, "master_position",
 			json_object_new_string(sway_master_position_name(
 				workspace->layout_state.master_position)));
+	json_object_object_add(object, "master_new_on_top",
+			json_object_new_boolean(
+				workspace->layout_state.master_new_on_top));
+	json_object_object_add(object, "master_new_becomes_master",
+			json_object_new_boolean(
+				workspace->layout_state.master_new_becomes_master));
 	json_object_object_add(object, "scrolling_extent",
 			json_object_new_double(workspace->layout_state.scrolling_extent));
 	json_object_object_add(object, "scrolling_offset",

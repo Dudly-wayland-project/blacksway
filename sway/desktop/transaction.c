@@ -684,8 +684,37 @@ static void arrange_workspace_floating(struct sway_workspace *ws) {
 	}
 }
 
+static void arrange_children_absolute(list_t *children,
+		struct blacksway_scene_tree *content, double origin_x,
+		double origin_y, int gaps) {
+	for (int i = 0; i < children->length; i++) {
+		struct sway_container *child = children->items[i];
+		int x = round(child->current.x - origin_x);
+		int y = round(child->current.y - origin_y);
+		int child_width = child->current.width;
+		int child_height = child->current.height;
+
+		blacksway_scene_node_set_enabled(&child->border.tree->node, true);
+		blacksway_scene_node_set_enabled(&child->content_tree->node, true);
+		blacksway_scene_node_set_enabled(&child->blur->node,
+			child->blur_enabled);
+		blacksway_scene_node_set_position(&child->scene_tree->node, x, y);
+		blacksway_scene_node_reparent(&child->scene_tree->node, content);
+		if (child_width > 0 && child_height > 0) {
+			arrange_container(child, child_width, child_height, true, gaps);
+		} else {
+			disable_container(child);
+		}
+	}
+}
+
 static void arrange_workspace_tiling(struct sway_workspace *ws,
 		int width, int height) {
+	if (ws->current.layout_state.mode == SWAY_LAYOUT_MASTER) {
+		arrange_children_absolute(ws->current.tiling, ws->layers.tiling,
+			ws->current.x, ws->current.y, ws->gaps_inner);
+		return;
+	}
 	enum sway_container_layout layout = sway_layout_effective_classic_layout(
 		ws->current.layout_state.mode, ws->current.layout);
 	arrange_children(layout, ws->current.tiling,
