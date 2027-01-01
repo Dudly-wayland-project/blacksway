@@ -32,6 +32,7 @@
 #include "sway/sway_text_node.h"
 #include "sway/tree/arrange.h"
 #include "sway/tree/container.h"
+#include "sway/tree/layout.h"
 #include "sway/tree/view.h"
 #include "sway/tree/workspace.h"
 #include "sway/animation.h"
@@ -896,10 +897,19 @@ void view_map(struct sway_view *view, struct wlr_surface *wlr_surface,
 			&view->foreign_destroy);
 
 	struct sway_container *container = view->container;
-	if (target_sibling) {
-		container_add_sibling(target_sibling, container, 1);
-	} else if (ws) {
-		container = workspace_add_tiling(ws, container);
+	bool inserted = false;
+	bool wants_floating = view->impl->wants_floating &&
+		view->impl->wants_floating(view);
+	if (target_sibling && ws && !wants_floating) {
+		inserted = sway_layout_dwindle_insert(ws, target_sibling,
+			container);
+	}
+	if (!inserted) {
+		if (target_sibling) {
+			container_add_sibling(target_sibling, container, 1);
+		} else if (ws) {
+			container = workspace_add_tiling(ws, container);
+		}
 	}
 	ipc_event_window(view->container, "new");
 

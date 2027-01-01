@@ -231,9 +231,10 @@ set|plus|minus|toggle <amount>
 
 *layout* classic|master|dwindle|scrolling
 	Sets the layout mode of the current workspace. _classic_ restores the saved
-	classic workspace layout, while _master_, _dwindle_ and _scrolling_ select
-	the workspace layout modes built on the ordered tiling list. Classic split,
-	tabbed and stacked containers remain available inside the workspace.
+	classic workspace layout. _dwindle_ splits new windows along the focused
+	tile's longer edge. _master_ and _scrolling_ select the workspace layout
+	modes built on the ordered tiling list. Classic split, tabbed and stacked
+	containers remain available inside the workspace.
 
 *layout* toggle [split|all]
 	Cycles the layout mode of the focused container though a preset list of
@@ -801,6 +802,17 @@ The default colors are:
 	Set default border style for new floating windows. This only applies to
 	windows that are spawned in floating mode, not windows that become floating
 	afterwards.
+
+*dwindle_new_toward_cursor* yes|no
+	When enabled, a new window in the dwindle layout takes the half of the
+	focused tile nearest the cursor. Default is _no_, which places the new
+	window in the right or bottom half.
+
+*dwindle_preserve_split* yes|no
+	When enabled, dwindle split directions stay fixed. When disabled, split
+	directions may adapt to the tile's aspect ratio as geometry changes. Split
+	directions chosen manually with *layout* or *split* are always preserved.
+	Default is _no_.
 
 *exec* <shell command>
 	Executes _shell command_ with sh.

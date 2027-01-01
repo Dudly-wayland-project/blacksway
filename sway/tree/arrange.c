@@ -42,6 +42,7 @@ void arrange_container(struct sway_container *container) {
 	}
 	struct wlr_box box;
 	container_get_box(container, &box);
+	sway_layout_prepare_container(container, &box);
 	arrange_children(container->pending.children, container->pending.layout, &box);
 	node_set_dirty(&container->node);
 }
@@ -102,6 +103,7 @@ void arrange_workspace(struct sway_workspace *workspace) {
 	} else {
 		struct wlr_box box;
 		workspace_get_box(workspace, &box);
+		sway_layout_prepare_workspace(workspace, &box);
 		sway_layout_apply_workspace(workspace, &box);
 		for (int i = 0; i < workspace->tiling->length; ++i) {
 			struct sway_container *child = workspace->tiling->items[i];

@@ -164,6 +164,8 @@ sway_cmd cmd_ipc;
 sway_cmd cmd_kill;
 sway_cmd cmd_layer_effects;
 sway_cmd cmd_layout;
+sway_cmd cmd_dwindle_new_toward_cursor;
+sway_cmd cmd_dwindle_preserve_split;
 sway_cmd cmd_log_colors;
 sway_cmd cmd_mark;
 sway_cmd cmd_max_render_time;

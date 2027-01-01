@@ -68,6 +68,8 @@ sway_sources = files(
 	'commands/default_border.c',
 	'commands/default_floating_border.c',
 	'commands/default_orientation.c',
+	'commands/dwindle_new_toward_cursor.c',
+	'commands/dwindle_preserve_split.c',
 	'commands/exit.c',
 	'commands/exec.c',
 	'commands/exec_always.c',

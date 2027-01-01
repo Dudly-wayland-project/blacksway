@@ -67,6 +67,8 @@ static const struct cmd_handler handlers[] = {
 	{ "corner_radius", cmd_corner_radius },
 	{ "default_border", cmd_default_border },
 	{ "default_floating_border", cmd_default_floating_border },
+	{ "dwindle_new_toward_cursor", cmd_dwindle_new_toward_cursor },
+	{ "dwindle_preserve_split", cmd_dwindle_preserve_split },
 	{ "exec", cmd_exec },
 	{ "exec_always", cmd_exec_always },
 	{ "floating_maximum_size", cmd_floating_maximum_size },

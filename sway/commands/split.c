@@ -12,15 +12,25 @@
 static struct cmd_results *do_split(int layout) {
 	struct sway_container *con = config->handler_context.container;
 	struct sway_workspace *ws = config->handler_context.workspace;
+	struct sway_container *result = NULL;
 	if (con) {
 		if (container_is_scratchpad_hidden_or_child(con) &&
 				con->pending.fullscreen_mode != FULLSCREEN_GLOBAL) {
 			return cmd_results_new(CMD_FAILURE,
 					"Cannot split a hidden scratchpad container");
 		}
-		container_split(con, layout);
+		result = container_split(con, layout);
 	} else {
-		workspace_split(ws, layout);
+		result = workspace_split(ws, layout);
+	}
+	if (ws && ws->layout_state.mode == SWAY_LAYOUT_DWINDLE) {
+		if (result && result != con) {
+			result->dwindle_fixed_split = true;
+		} else if (con && con->pending.parent) {
+			con->pending.parent->dwindle_fixed_split = true;
+		} else {
+			ws->layout_state.dwindle_fixed_split = true;
+		}
 	}
 
 	if (root->fullscreen_global) {

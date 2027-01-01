@@ -8,6 +8,10 @@
 #include "sway/tree/container.h"
 #include "sway/tree/layout.h"
 #include "sway/tree/workspace.h"
+#include "sway/input/cursor.h"
+#include "sway/input/input-manager.h"
+#include "sway/input/seat.h"
+#include <wlr/types/wlr_cursor.h>
 #include "log.h"
 
 static void apply_horiz_layout(list_t *children, struct wlr_box *parent) {
@@ -256,6 +260,7 @@ void sway_layout_state_init(struct sway_layout_state *state) {
 	state->master_new_on_top = true;
 	state->dwindle_preserve_split = false;
 	state->dwindle_new_toward_cursor = false;
+	state->dwindle_fixed_split = false;
 	state->scrolling_extent = 0.5;
 	state->scrolling_offset = 0.0;
 	state->classic_layout = L_NONE;
@@ -372,15 +377,159 @@ void sway_layout_set_workspace_mode(struct sway_workspace *workspace,
 		}
 		flatten_workspace_root(workspace);
 		workspace->layout = L_HORIZ;
-	} else if (old_special) {
+	} else if (mode == SWAY_LAYOUT_CLASSIC && old_special) {
 		enum sway_container_layout saved =
 			workspace->layout_state.classic_layout;
 		workspace->layout = saved == L_HORIZ || saved == L_VERT ||
 			saved == L_TABBED || saved == L_STACKED ? saved : L_HORIZ;
 		workspace->layout_state.classic_layout = L_NONE;
+	} else if (old_special) {
+		// Leaving master/scrolling for dwindle keeps the flat ordered list
+		// horizontal; the saved classic layout only applies to classic mode.
+		workspace->layout = L_HORIZ;
+		workspace->layout_state.classic_layout = L_NONE;
 	}
 
 	workspace->layout_state.mode = mode;
+	if (mode == SWAY_LAYOUT_DWINDLE) {
+		workspace->layout_state.dwindle_fixed_split = false;
+	}
 	workspace_update_representation(workspace);
 	node_set_dirty(&workspace->node);
+}
+
+
+void sway_layout_prepare_workspace(struct sway_workspace *workspace,
+		struct wlr_box *box) {
+	if (workspace->layout_state.mode != SWAY_LAYOUT_DWINDLE ||
+			workspace->layout_state.dwindle_preserve_split ||
+			workspace->layout_state.dwindle_fixed_split) {
+		return;
+	}
+	if (workspace->tiling->length <= 1 ||
+			(workspace->layout != L_HORIZ && workspace->layout != L_VERT)) {
+		return;
+	}
+	if (box->width <= 0 || box->height <= 0) {
+		return;
+	}
+	enum sway_container_layout layout = box->width >= box->height ?
+		L_HORIZ : L_VERT;
+	if (layout != workspace->layout) {
+		workspace->layout = layout;
+		workspace_update_representation(workspace);
+	}
+}
+
+void sway_layout_prepare_container(struct sway_container *container,
+		struct wlr_box *box) {
+	if (!container || container->view || !container->pending.children ||
+			container->pending.children->length <= 1) {
+		return;
+	}
+	struct sway_workspace *workspace = container->pending.workspace;
+	if (!workspace || workspace->layout_state.mode != SWAY_LAYOUT_DWINDLE ||
+			workspace->layout_state.dwindle_preserve_split ||
+			container->dwindle_fixed_split ||
+			container_is_floating_or_child(container)) {
+		return;
+	}
+	if (container->pending.layout != L_HORIZ &&
+			container->pending.layout != L_VERT) {
+		return;
+	}
+	if (box->width <= 0 || box->height <= 0) {
+		return;
+	}
+	enum sway_container_layout layout = box->width >= box->height ?
+		L_HORIZ : L_VERT;
+	if (layout != container->pending.layout) {
+		container->pending.layout = layout;
+		container_update_representation(container);
+	}
+}
+
+bool sway_layout_dwindle_insert(struct sway_workspace *workspace,
+		struct sway_container *focused,
+		struct sway_container *new_container) {
+	if (!workspace || !focused || !new_container) {
+		return false;
+	}
+	if (workspace->layout_state.mode != SWAY_LAYOUT_DWINDLE) {
+		return false;
+	}
+	if (new_container->pending.parent ||
+			new_container->pending.workspace ||
+			container_is_floating_or_child(focused) ||
+			focused->pending.fullscreen_mode != FULLSCREEN_NONE) {
+		return false;
+	}
+
+	struct sway_container *tile = focused;
+	while (tile->pending.parent &&
+			(tile->pending.parent->pending.layout == L_TABBED ||
+				tile->pending.parent->pending.layout == L_STACKED)) {
+		tile = tile->pending.parent;
+	}
+	if (tile->pending.workspace != workspace ||
+			tile->pending.fullscreen_mode != FULLSCREEN_NONE) {
+		return false;
+	}
+
+	double width = tile->pending.width;
+	double height = tile->pending.height;
+	if (width <= 0 || height <= 0) {
+		width = workspace->width;
+		height = workspace->height;
+	}
+
+	enum sway_container_layout layout = width >= height ? L_HORIZ : L_VERT;
+	bool new_before = false;
+	if (workspace->layout_state.dwindle_new_toward_cursor) {
+		struct sway_seat *seat = input_manager_current_seat();
+		if (seat && seat->cursor && seat->cursor->cursor) {
+			double cx = seat->cursor->cursor->x;
+			double cy = seat->cursor->cursor->y;
+			if (cx >= tile->pending.x &&
+					cx < tile->pending.x + tile->pending.width &&
+					cy >= tile->pending.y &&
+					cy < tile->pending.y + tile->pending.height) {
+				if (layout == L_HORIZ) {
+					new_before = cx < tile->pending.x +
+						tile->pending.width / 2.0;
+				} else {
+					new_before = cy < tile->pending.y +
+						tile->pending.height / 2.0;
+				}
+			}
+		}
+	}
+
+	struct sway_container *split = container_create(NULL);
+	if (!split) {
+		return false;
+	}
+	split->pending.layout = layout;
+	split->pending.x = tile->pending.x;
+	split->pending.y = tile->pending.y;
+	split->pending.width = tile->pending.width;
+	split->pending.height = tile->pending.height;
+	split->dwindle_fixed_split =
+		workspace->layout_state.dwindle_preserve_split;
+
+	container_replace(tile, split);
+	tile->width_fraction = 0;
+	tile->height_fraction = 0;
+	new_container->width_fraction = 0;
+	new_container->height_fraction = 0;
+	if (new_before) {
+		container_add_child(split, new_container);
+		container_add_child(split, tile);
+	} else {
+		container_add_child(split, tile);
+		container_add_child(split, new_container);
+	}
+	workspace_update_representation(workspace);
+	node_set_dirty(&workspace->node);
+	return true;
 }

@@ -274,6 +274,8 @@ static void config_defaults(struct sway_config *config) {
 	if (!(config->floating_scroll_right_cmd = strdup(""))) goto cleanup;
 	config->default_layout = L_NONE;
 	config->default_layout_mode = SWAY_LAYOUT_CLASSIC;
+	config->dwindle_preserve_split = false;
+	config->dwindle_new_toward_cursor = false;
 	config->default_orientation = L_NONE;
 	if (!(config->font = strdup("monospace 10"))) goto cleanup;
 	config->font_description = pango_font_description_from_string(config->font);

@@ -107,6 +107,8 @@ struct sway_container {
 	char *title_format;
 
 	enum sway_container_layout prev_split_layout;
+	// Set when a split direction was chosen manually or preserved.
+	bool dwindle_fixed_split;
 
 	// Whether stickiness has been enabled on this container. Use
 	// `container_is_sticky_[or_child]` rather than accessing this field

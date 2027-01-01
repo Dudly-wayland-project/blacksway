@@ -219,6 +219,10 @@ struct sway_workspace *workspace_create(struct sway_output *output,
 	ws->layout = output_get_default_layout(output);
 	sway_layout_state_init(&ws->layout_state);
 	ws->layout_state.mode = config->default_layout_mode;
+	ws->layout_state.dwindle_preserve_split =
+		config->dwindle_preserve_split;
+	ws->layout_state.dwindle_new_toward_cursor =
+		config->dwindle_new_toward_cursor;
 	if (ws->layout_state.mode == SWAY_LAYOUT_MASTER ||
 			ws->layout_state.mode == SWAY_LAYOUT_SCROLLING) {
 		ws->layout_state.classic_layout = ws->layout;

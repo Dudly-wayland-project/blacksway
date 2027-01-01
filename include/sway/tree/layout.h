@@ -29,6 +29,7 @@ struct sway_layout_state {
 	bool master_new_becomes_master;
 	bool dwindle_preserve_split;
 	bool dwindle_new_toward_cursor;
+	bool dwindle_fixed_split;
 	double scrolling_extent;
 	double scrolling_offset;
 
@@ -74,5 +75,22 @@ void sway_layout_apply_classic(list_t *children,
  */
 void sway_layout_apply_workspace(struct sway_workspace *workspace,
 		struct wlr_box *parent);
+
+/**
+ * Adapt split directions for dynamic dwindle layouts before arrangement.
+ */
+void sway_layout_prepare_workspace(struct sway_workspace *workspace,
+		struct wlr_box *box);
+void sway_layout_prepare_container(struct sway_container *container,
+		struct wlr_box *box);
+
+/**
+ * Insert a new tiled window into a dwindle workspace by splitting the focused
+ * tile along its longer edge. Returns false when the workspace is not in
+ * dwindle mode or the focused container cannot be split.
+ */
+bool sway_layout_dwindle_insert(struct sway_workspace *workspace,
+		struct sway_container *focused,
+		struct sway_container *new_container);
 
 #endif

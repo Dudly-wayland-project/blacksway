@@ -237,7 +237,19 @@ struct cmd_results *cmd_layout(int argc, char **argv) {
 				container->prev_split_layout = old_layout;
 			}
 			container->pending.layout = new_layout;
+			if (workspace->layout_state.mode == SWAY_LAYOUT_DWINDLE) {
+				container->dwindle_fixed_split = true;
+			}
 			container_update_representation(container);
+		} else if (workspace->layout_state.mode == SWAY_LAYOUT_DWINDLE &&
+				(new_layout == L_HORIZ || new_layout == L_VERT)) {
+			enum sway_container_layout current = workspace->layout;
+			if (current != L_TABBED && current != L_STACKED) {
+				workspace->prev_split_layout = current;
+			}
+			workspace->layout = new_layout;
+			workspace->layout_state.dwindle_fixed_split = true;
+			workspace_update_representation(workspace);
 		} else {
 			if (workspace->layout_state.mode != SWAY_LAYOUT_CLASSIC) {
 				sway_layout_set_workspace_mode(workspace,
