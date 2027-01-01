@@ -75,16 +75,17 @@ static char *trim_whitespace(char *value) {
 	return value;
 }
 
-static void parse_ignored_list(const char *value, struct ignored_list *list,
+static bool parse_ignored_list(const char *value, struct ignored_list *list,
 		bool lowercase) {
 	if (value == NULL || *value == '\0') {
-		return;
+		return true;
 	}
 	char *copy = strdup(value);
 	if (copy == NULL) {
-		return;
+		return false;
 	}
 
+	bool ok = true;
 	char *saveptr;
 	for (char *token = strtok_r(copy, ",", &saveptr); token != NULL;
 			token = strtok_r(NULL, ",", &saveptr)) {
@@ -97,19 +98,23 @@ static void parse_ignored_list(const char *value, struct ignored_list *list,
 				*c = (char)tolower((unsigned char)*c);
 			}
 		}
+
 		char **items = realloc(list->items,
 			(list->len + 1) * sizeof(list->items[0]));
 		if (items == NULL) {
-			continue;
+			ok = false;
+			break;
 		}
 		list->items = items;
 		list->items[list->len] = strdup(token);
 		if (list->items[list->len] == NULL) {
-			continue;
+			ok = false;
+			break;
 		}
 		list->len++;
 	}
 	free(copy);
+	return ok;
 }
 
 static bool policy_requested(void) {
@@ -217,6 +222,11 @@ static struct wlr_backend *create_drm_backend(struct wlr_session *session,
 		sway_log(SWAY_ERROR, "Failed to stat DRM device %s", path);
 		return NULL;
 	}
+	if (drmGetNodeTypeFromDevId(st.st_rdev) != DRM_NODE_PRIMARY) {
+		sway_log(SWAY_INFO, "Ignoring DRM device %s: not a primary node",
+			path);
+		return NULL;
+	}
 
 	struct wlr_device *device = wlr_session_open_file(session, path);
 	if (device == NULL) {
@@ -297,6 +307,7 @@ static struct wlr_backend *add_initial_drm_backends(struct wlr_backend *multi,
 
 	drmDevicePtr *devices = calloc((size_t)count, sizeof(devices[0]));
 	if (devices == NULL) {
+		sway_log(SWAY_ERROR, "Failed to allocate DRM device list");
 		return NULL;
 	}
 	count = drmGetDevices2(0, devices, count);
@@ -412,18 +423,12 @@ static void handle_add_drm_card(struct wl_listener *listener, void *data) {
 			"identify the device", event->path);
 		return;
 	}
+	char pci[32];
+	format_pci_address(device, pci, sizeof(pci));
 	bool ignored = drm_device_is_ignored(device, event->path);
 	drmFreeDevice(&device);
 	if (ignored) {
 		return;
-	}
-
-	char pci[32];
-	pci[0] = '\0';
-	device = find_drm_device_for_path(event->path);
-	if (device != NULL) {
-		format_pci_address(device, pci, sizeof(pci));
-		drmFreeDevice(&device);
 	}
 
 	struct wlr_backend *drm = create_drm_backend(drm_monitor->session,
@@ -498,6 +503,8 @@ static enum backend_env_result parse_backend_env(struct backend_env *env) {
 	bool supported = true;
 	char *copy = strdup(names);
 	if (copy == NULL) {
+		sway_log(SWAY_ERROR, "Failed to allocate memory while parsing "
+			"WLR_BACKENDS");
 		return BACKEND_ENV_UNSUPPORTED;
 	}
 
@@ -561,70 +568,45 @@ static bool create_libinput_backend(struct wlr_backend *multi,
 
 static struct wlr_backend *create_filtered_backend(struct wl_event_loop *loop,
 		const struct backend_env *env, struct wlr_session **session_ptr) {
-	struct wlr_backend *multi = wlr_multi_backend_create(loop);
+	struct wlr_backend *multi = NULL;
+	struct wlr_session *session = NULL;
+
+	multi = wlr_multi_backend_create(loop);
 	if (multi == NULL) {
 		sway_log(SWAY_ERROR, "Failed to create multi backend");
-		ignored_list_clear(&ignored_pci);
-		ignored_list_clear(&ignored_devices);
-		return NULL;
+		goto error;
 	}
 
-	struct wlr_session *session = wlr_session_create(loop);
+	session = wlr_session_create(loop);
 	if (session == NULL) {
 		sway_log(SWAY_ERROR, "Failed to create a native session");
-		wlr_backend_destroy(multi);
-		ignored_list_clear(&ignored_pci);
-		ignored_list_clear(&ignored_devices);
-		return NULL;
+		goto error;
 	}
 	if (!wait_for_active_session(session)) {
-		wlr_backend_destroy(multi);
-		wlr_session_destroy(session);
-		ignored_list_clear(&ignored_pci);
-		ignored_list_clear(&ignored_devices);
-		return NULL;
+		goto error;
 	}
 
-	if (env->create_libinput && env->libinput_first) {
-		if (!create_libinput_backend(multi, session)) {
-			wlr_backend_destroy(multi);
-			wlr_session_destroy(session);
-			ignored_list_clear(&ignored_pci);
-			ignored_list_clear(&ignored_devices);
-			return NULL;
-		}
+	if (env->create_libinput && env->libinput_first &&
+			!create_libinput_backend(multi, session)) {
+		goto error;
 	}
 
 	struct wlr_backend *primary = NULL;
-	if (env->create_drm) {
-		if (add_initial_drm_backends(multi, session, &primary) == NULL) {
-			wlr_backend_destroy(multi);
-			wlr_session_destroy(session);
-			ignored_list_clear(&ignored_pci);
-			ignored_list_clear(&ignored_devices);
-			return NULL;
-		}
+	if (env->create_drm &&
+			add_initial_drm_backends(multi, session, &primary) == NULL) {
+		goto error;
 	}
 
-	if (env->create_libinput && !env->libinput_first) {
-		if (!create_libinput_backend(multi, session)) {
-			wlr_backend_destroy(multi);
-			wlr_session_destroy(session);
-			ignored_list_clear(&ignored_pci);
-			ignored_list_clear(&ignored_devices);
-			return NULL;
-		}
+	if (env->create_libinput && !env->libinput_first &&
+			!create_libinput_backend(multi, session)) {
+		goto error;
 	}
 
 	if (primary != NULL) {
 		monitor = monitor_create(multi, primary, session);
 		if (monitor == NULL) {
 			sway_log(SWAY_ERROR, "Failed to create DRM monitor");
-			wlr_backend_destroy(multi);
-			wlr_session_destroy(session);
-			ignored_list_clear(&ignored_pci);
-			ignored_list_clear(&ignored_devices);
-			return NULL;
+			goto error;
 		}
 	}
 
@@ -632,6 +614,17 @@ static struct wlr_backend *create_filtered_backend(struct wl_event_loop *loop,
 		*session_ptr = session;
 	}
 	return multi;
+
+error:
+	if (multi != NULL) {
+		wlr_backend_destroy(multi);
+	}
+	if (session != NULL) {
+		wlr_session_destroy(session);
+	}
+	ignored_list_clear(&ignored_pci);
+	ignored_list_clear(&ignored_devices);
+	return NULL;
 }
 #endif
 
@@ -666,14 +659,21 @@ struct wlr_backend *sway_backend_autocreate(struct wl_event_loop *loop,
 
 	ignored_list_clear(&ignored_pci);
 	ignored_list_clear(&ignored_devices);
-	parse_ignored_list(getenv("SWAY_DRM_IGNORED_PCI_ADDRESSES"),
-		&ignored_pci, true);
-	parse_ignored_list(getenv("SWAY_DRM_IGNORED_DEVICES"),
-		&ignored_devices, false);
+	if (!parse_ignored_list(getenv("SWAY_DRM_IGNORED_PCI_ADDRESSES"),
+			&ignored_pci, true) ||
+			!parse_ignored_list(getenv("SWAY_DRM_IGNORED_DEVICES"),
+			&ignored_devices, false)) {
+		sway_log(SWAY_ERROR, "Failed to parse DRM device exclusion policy");
+		ignored_list_clear(&ignored_pci);
+		ignored_list_clear(&ignored_devices);
+		return NULL;
+	}
 
 	if (ignored_pci.len == 0 && ignored_devices.len == 0) {
 		sway_log(SWAY_INFO, "DRM device exclusion list is empty; using "
 			"automatic backend discovery");
+		ignored_list_clear(&ignored_pci);
+		ignored_list_clear(&ignored_devices);
 		return wlr_backend_autocreate(loop, session_ptr);
 	}
 

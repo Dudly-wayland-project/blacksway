@@ -82,28 +82,21 @@ static void destroy_plane_wait(struct sway_dmabuf_plane_wait *wait) {
 	free(wait);
 }
 
-static void destroy_fence_lock(struct sway_dmabuf_fence_lock *lock,
-		bool unlock) {
-	struct sway_dmabuf_surface_watch *watch = lock->watch;
+static void destroy_fence_lock(struct sway_dmabuf_fence_lock *lock) {
 	struct sway_dmabuf_plane_wait *wait, *tmp;
 	wl_list_for_each_safe(wait, tmp, &lock->plane_waits, link) {
 		destroy_plane_wait(wait);
 	}
 	wl_list_remove(&lock->link);
-	uint32_t seq = lock->seq;
 	free(lock);
-	if (unlock) {
-		wlr_surface_unlock_cached(watch->surface, seq);
-	}
 }
 
-static void destroy_surface_watch(struct sway_dmabuf_surface_watch *watch,
-		bool unlock) {
+static void destroy_surface_watch(struct sway_dmabuf_surface_watch *watch) {
 	wl_list_remove(&watch->client_commit.link);
 	wl_list_remove(&watch->destroy.link);
 	struct sway_dmabuf_fence_lock *lock, *tmp;
 	wl_list_for_each_safe(lock, tmp, &watch->locks, link) {
-		destroy_fence_lock(lock, unlock);
+		destroy_fence_lock(lock);
 	}
 	wl_list_remove(&watch->link);
 	free(watch);
@@ -207,7 +200,7 @@ static void handle_surface_destroy(struct wl_listener *listener, void *data) {
 		wl_container_of(listener, watch, destroy);
 	// The surface and its cached states are being destroyed; only cancel the
 	// fence waits. Unlocking here could apply cached states during teardown.
-	destroy_surface_watch(watch, false);
+	destroy_surface_watch(watch);
 }
 
 static void handle_new_surface(struct wl_listener *listener, void *data) {
@@ -253,7 +246,7 @@ void sway_dmabuf_implicit_barrier_fini(void) {
 
 	struct sway_dmabuf_surface_watch *watch, *tmp;
 	wl_list_for_each_safe(watch, tmp, &watches, link) {
-		destroy_surface_watch(watch, false);
+		destroy_surface_watch(watch);
 	}
 	initialized = false;
 }

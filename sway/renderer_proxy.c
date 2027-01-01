@@ -15,11 +15,14 @@ struct sway_renderer_proxy {
 	struct wlr_renderer base;
 	struct wlr_renderer *real;
 	struct wl_listener real_lost;
+	struct wl_list free_passes; // sway_render_pass_proxy.link
 };
 
 struct sway_render_pass_proxy {
 	struct wlr_render_pass base;
 	struct wlr_render_pass *real;
+	struct sway_renderer_proxy *proxy;
+	struct wl_list link; // sway_renderer_proxy.free_passes
 	bool need_finish;
 };
 
@@ -65,7 +68,10 @@ static bool proxy_pass_submit(struct wlr_render_pass *wlr_pass) {
 	}
 
 	bool ok = wlr_render_pass_submit(pass->real);
-	free(pass);
+	struct sway_renderer_proxy *proxy = pass->proxy;
+	pass->real = NULL;
+	pass->need_finish = false;
+	wl_list_insert(&proxy->free_passes, &pass->link);
 	return ok;
 }
 
@@ -117,12 +123,19 @@ static struct wlr_render_pass *proxy_begin_buffer_pass(
 		return NULL;
 	}
 
-	struct sway_render_pass_proxy *pass = calloc(1, sizeof(*pass));
-	if (pass == NULL) {
-		return real_pass;
+	struct sway_render_pass_proxy *pass;
+	if (wl_list_empty(&proxy->free_passes)) {
+		pass = calloc(1, sizeof(*pass));
+		if (pass == NULL) {
+			return real_pass;
+		}
+		wlr_render_pass_init(&pass->base, &proxy_pass_impl);
+		pass->proxy = proxy;
+	} else {
+		struct wl_list *link = proxy->free_passes.next;
+		wl_list_remove(link);
+		pass = wl_container_of(link, pass, link);
 	}
-
-	wlr_render_pass_init(&pass->base, &proxy_pass_impl);
 	pass->real = real_pass;
 	pass->need_finish = (options == NULL || options->signal_timeline == NULL) &&
 		sync_workaround_enabled();
@@ -140,6 +153,12 @@ static void proxy_destroy(struct wlr_renderer *renderer) {
 	struct sway_renderer_proxy *proxy =
 		wl_container_of(renderer, proxy, base);
 	struct wlr_renderer *real = proxy->real;
+
+	struct sway_render_pass_proxy *pass, *tmp;
+	wl_list_for_each_safe(pass, tmp, &proxy->free_passes, link) {
+		wl_list_remove(&pass->link);
+		free(pass);
+	}
 	wl_list_remove(&proxy->real_lost.link);
 	free(proxy);
 	wlr_renderer_destroy(real);
@@ -194,6 +213,7 @@ struct wlr_renderer *sway_renderer_proxy_create(struct wlr_renderer *renderer) {
 	proxy->base.color_encodings = renderer->color_encodings;
 	proxy->base.features = renderer->features;
 	proxy->real = renderer;
+	wl_list_init(&proxy->free_passes);
 
 	proxy->real_lost.notify = proxy_handle_real_lost;
 	wl_signal_add(&renderer->events.lost, &proxy->real_lost);
