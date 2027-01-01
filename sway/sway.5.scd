@@ -844,6 +844,14 @@ The default colors are:
 	Prevents windows matching <criteria> from being focused automatically when
 	they're created. This has no effect on the first window in a workspace.
 
+*nvidia_sync_workaround* yes|no
+	When enabled (default) sway waits for GPU rendering to finish before
+presenting frames on NVIDIA outputs that do not use explicit synchronization,
+and waits for implicit DMA-BUF writes from clients before applying their
+commits. This can reduce flicker caused by unreliable implicit synchronization.
+Waiting can cause stuttering or frame drops when rendering takes longer than a
+refresh interval; set to _no_ if those symptoms occur. Applies on reload.
+
 *output* <output_name> <output-subcommands...>
 	For details on output subcommands, see *sway-output*(5).
 

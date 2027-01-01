@@ -547,6 +547,7 @@ struct sway_config {
 	bool show_marks;
 	enum alignment title_align;
 	bool primary_selection;
+	bool nvidia_sync_workaround;
 
 	bool tiling_drag;
 	int tiling_drag_threshold;

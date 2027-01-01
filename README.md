@@ -1,20 +1,13 @@
-# sway
+# blacksway
+
+> **Note:** blacksway is an independent fork of [sway] and is not controlled by or affiliated with the sway project.
 
 **[English][en]** - [عربي][ar] - [Azərbaycanca][az] - [Česky][cs] - [Deutsch][de] - [Dansk][dk] - [Español][es] - [Français][fr] - [ქართული][ge] - [Ελληνικά][gr] - [हिन्दी][hi] - [Magyar][hu] - [فارسی][ir] - [Italiano][it] - [日本語][ja] - [한국어][ko] - [Nederlands][nl] - [Norsk][no] - [Polski][pl] - [Português][pt] - [Română][ro] - [Русский][ru] - [Српски][sr] - [Svenska][sv] - [Türkçe][tr] - [Українська][uk] - [中文-简体][zh-CN] - [中文-繁體][zh-TW]
 
-sway is an [i3]-compatible [Wayland] compositor. Read the [FAQ]. Join the
+blacksway is an [i3]-compatible [Wayland] compositor based on [sway]. This is an independent fork and is not controlled by the sway project. Read the [FAQ]. Join the
 [IRC channel] \(#sway on irc.libera.chat).
 
-## Release Signatures
-
-Releases are signed with [E88F5E48] and published [on GitHub][GitHub releases].
-
 ## Installation
-
-### From Packages
-
-Sway is available in many distributions. Try installing the "sway" package for
-yours.
 
 ### Compiling from Source
 
@@ -85,10 +78,9 @@ Run `sway` from a TTY or from a display manager.
 [zh-TW]: README.zh-TW.md
 [i3]: https://i3wm.org/
 [Wayland]: http://wayland.freedesktop.org/
+[sway]: https://github.com/swaywm/sway
 [FAQ]: https://github.com/swaywm/sway/wiki
 [IRC channel]: https://web.libera.chat/gamja/?channels=#sway
-[E88F5E48]: https://keys.openpgp.org/search?q=34FF9526CFEF0E97A340E2E40FDE7BE0E88F5E48
-[GitHub releases]: https://github.com/swaywm/sway/releases
 [Development setup]: https://github.com/swaywm/sway/wiki/Development-Setup
 [wlroots]: https://gitlab.freedesktop.org/wlroots/wlroots
 [swaybg]: https://github.com/swaywm/swaybg/

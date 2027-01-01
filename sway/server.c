@@ -1,5 +1,6 @@
 #include <assert.h>
 #include <stdbool.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <wayland-server-core.h>
@@ -60,6 +61,9 @@
 #include "sway/desktop/idle_inhibit_v1.h"
 #include "sway/input/input-manager.h"
 #include "sway/output.h"
+#include "sway/desktop/dmabuf_implicit_barrier.h"
+#include "sway/drm_policy.h"
+#include "sway/renderer_proxy.h"
 #include "sway/server.h"
 #include "sway/input/cursor.h"
 #include "sway/tree/root.h"
@@ -151,7 +155,39 @@ static bool filter_global(const struct wl_client *client,
 	return true;
 }
 
-static void detect_proprietary(struct wlr_backend *backend, void *data) {
+static void log_nvidia_status(void) {
+	static bool logged = false;
+	if (logged) {
+		return;
+	}
+	logged = true;
+
+	FILE *f = fopen("/proc/driver/nvidia/version", "r");
+	if (f != NULL) {
+		char line[256];
+		if (fgets(line, sizeof(line), f) != NULL) {
+			line[strcspn(line, "\r\n")] = '\0';
+			sway_log(SWAY_INFO, "NVIDIA driver: %s", line);
+		}
+		fclose(f);
+	}
+
+	f = fopen("/sys/module/nvidia_drm/parameters/modeset", "r");
+	if (f != NULL) {
+		char value[8];
+		if (fgets(value, sizeof(value), f) != NULL) {
+			if (value[0] != 'Y' && value[0] != 'y' && value[0] != '1') {
+				sway_log(SWAY_ERROR, "NVIDIA kernel modesetting is disabled; "
+					"set nvidia_drm.modeset=1 for sway to work correctly");
+			} else {
+				sway_log(SWAY_INFO, "NVIDIA kernel modesetting is enabled");
+			}
+		}
+		fclose(f);
+	}
+}
+
+static void detect_gpu_drivers(struct wlr_backend *backend, void *data) {
 	int drm_fd = wlr_backend_get_drm_fd(backend);
 	if (drm_fd < 0) {
 		return;
@@ -164,15 +200,39 @@ static void detect_proprietary(struct wlr_backend *backend, void *data) {
 	}
 
 	if (strcmp(version->name, "nvidia-drm") == 0) {
-		unsupported_gpu_detected = true;
-		sway_log(SWAY_ERROR, "!!! Proprietary Nvidia drivers are in use !!!");
-	}
-
-	if (strcmp(version->name, "evdi") == 0) {
+		sway_log(SWAY_INFO, "NVIDIA DRM driver detected (nvidia-drm %d.%d.%d)",
+			version->version_major, version->version_minor,
+			version->version_patchlevel);
+		log_nvidia_status();
+	} else if (strcmp(version->name, "evdi") == 0) {
 		unsupported_gpu_detected = true;
 		sway_log(SWAY_ERROR, "!!! Proprietary DisplayLink drivers are in use !!!");
 	}
 
+	drmFreeVersion(version);
+}
+
+static void log_renderer_diagnostics(struct wlr_backend *backend,
+		struct wlr_renderer *renderer) {
+	sway_log(SWAY_INFO, "Renderer timeline: %s, backend timeline: %s",
+		renderer->features.timeline ? "yes" : "no",
+		backend->features.timeline ? "yes" : "no");
+
+	int drm_fd = wlr_renderer_get_drm_fd(renderer);
+	if (drm_fd < 0) {
+		return;
+	}
+
+	drmVersion *version = drmGetVersion(drm_fd);
+	if (version == NULL) {
+		return;
+	}
+	sway_log(SWAY_INFO, "Renderer DRM driver: %s %d.%d.%d",
+		version->name, version->version_major, version->version_minor,
+		version->version_patchlevel);
+	if (strcmp(version->name, "nvidia-drm") == 0) {
+		log_nvidia_status();
+	}
 	drmFreeVersion(version);
 }
 
@@ -186,6 +246,7 @@ static void do_renderer_recreate(void *data) {
 		sway_log(SWAY_ERROR, "Unable to create renderer");
 		return;
 	}
+	renderer = sway_renderer_proxy_create(renderer);
 
 	struct wlr_allocator *allocator =
 		wlr_allocator_autocreate(server->backend, renderer);
@@ -265,22 +326,25 @@ bool server_init(struct sway_server *server) {
 		return false;
 	}
 
-	server->backend = wlr_backend_autocreate(server->wl_event_loop, &server->session);
+	server->backend = sway_backend_autocreate(server->wl_event_loop, &server->session);
 	if (!server->backend) {
 		sway_log(SWAY_ERROR, "Unable to create backend");
 		return false;
 	}
 
-	wlr_multi_for_each_backend(server->backend, detect_proprietary, NULL);
+	wlr_multi_for_each_backend(server->backend, detect_gpu_drivers, NULL);
 
 	server->renderer = wlr_renderer_autocreate(server->backend);
 	if (!server->renderer) {
 		sway_log(SWAY_ERROR, "Failed to create renderer");
 		return false;
 	}
+	server->renderer = sway_renderer_proxy_create(server->renderer);
 
 	server->renderer_lost.notify = handle_renderer_lost;
 	wl_signal_add(&server->renderer->events.lost, &server->renderer_lost);
+
+	log_renderer_diagnostics(server->backend, server->renderer);
 
 	wlr_renderer_init_wl_shm(server->renderer, server->wl_display);
 
@@ -293,11 +357,20 @@ bool server_init(struct sway_server *server) {
 			return false;
 		}
 	}
-	if (wlr_renderer_get_drm_fd(server->renderer) >= 0 &&
-			server->renderer->features.timeline &&
+	int drm_fd = wlr_renderer_get_drm_fd(server->renderer);
+	if (drm_fd >= 0 && server->renderer->features.timeline &&
 			server->backend->features.timeline) {
-		wlr_linux_drm_syncobj_manager_v1_create(server->wl_display, 1,
-				wlr_renderer_get_drm_fd(server->renderer));
+		if (wlr_linux_drm_syncobj_manager_v1_create(server->wl_display, 1,
+				drm_fd) == NULL) {
+			sway_log(SWAY_ERROR, "Failed to create linux-drm-syncobj manager");
+		} else {
+			sway_log(SWAY_INFO, "Explicit synchronization enabled");
+		}
+	} else {
+		sway_log(SWAY_INFO, "Explicit synchronization unavailable "
+			"(renderer timeline: %s, backend timeline: %s)",
+			server->renderer->features.timeline ? "yes" : "no",
+			server->backend->features.timeline ? "yes" : "no");
 	}
 
 	server->allocator = wlr_allocator_autocreate(server->backend,
@@ -313,6 +386,7 @@ bool server_init(struct sway_server *server) {
 		sway_log(SWAY_ERROR, "Failed to create compositor");
 		return false;
 	}
+	sway_dmabuf_implicit_barrier_init(server);
 
 	if (!wlr_subcompositor_create(server->wl_display)) {
 		sway_log(SWAY_ERROR, "Failed to create subcompositor");
@@ -747,6 +821,7 @@ void server_fini(struct sway_server *server) {
 		wlr_xwayland_destroy(server->xwayland.wlr_xwayland);
 	}
 #endif
+	sway_dmabuf_implicit_barrier_fini();
 	wl_display_destroy_clients(server->wl_display);
 	wlr_backend_destroy(server->backend);
 	wl_display_destroy(server->wl_display);
@@ -786,7 +861,7 @@ bool server_start(struct sway_server *server) {
 
 	sway_log(SWAY_INFO, "Starting backend on wayland display '%s'",
 			server->socket);
-	if (!wlr_backend_start(server->backend)) {
+	if (!sway_backend_start(server->backend)) {
 		sway_log(SWAY_ERROR, "Failed to start backend");
 		wlr_backend_destroy(server->backend);
 		return false;

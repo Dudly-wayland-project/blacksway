@@ -1,8 +1,8 @@
-sway(1)
+blacksway(1)
 
 # NAME
 
-sway - An i3-compatible Wayland compositor
+blacksway - An i3-compatible Wayland compositor
 
 # SYNOPSIS
 
@@ -32,6 +32,9 @@ sway - An i3-compatible Wayland compositor
 	Gets the IPC socket path and prints it, then exits.
 
 # DESCRIPTION
+
+blacksway is an independent fork of sway and is not controlled by or affiliated
+with the sway project.
 
 sway was created to fill the need of an i3-like window manager for Wayland. The
 upstream i3 developers have no intention of porting i3 to Wayland, and projects
@@ -101,11 +104,61 @@ _XCURSOR_SIZE_
 _XCURSOR_THEME_
 	Specifies the configured cursor theme.
 
+# NVIDIA
+
+blacksway supports the proprietary NVIDIA driver. Explicit synchronization
+requires a recent driver (version 555 or newer is recommended) and kernel mode
+setting enabled (nvidia_drm.modeset=1; nvidia_drm.fbdev=1 is recommended on
+newer drivers). Run sway with *-V* to see the detected driver and explicit
+synchronization diagnostics.
+
+If rendering problems occur, the following wlroots environment variables can
+be used as workarounds:
+
+*WLR_RENDERER=gles2*
+	Force the OpenGL ES 2 renderer.
+
+*WLR_NO_HARDWARE_CURSORS=1*
+	Use software cursors instead of hardware cursors.
+
+*WLR_EGL_NO_MODIFIERS=1*
+	Disable DMA-BUF format modifiers.
+
+*WLR_SCENE_DISABLE_DIRECT_SCANOUT=1*
+	Disable direct scan-out for all outputs.
+
+The *--unsupported-gpu* flag is still accepted for compatibility, but is not
+required for NVIDIA.
+
+# DRM DEVICES
+
+In a native DRM session, specific GPUs can be left unopened:
+
+_SWAY_DRM_IGNORED_PCI_ADDRESSES_
+	Comma-separated PCI addresses in domain:bus:slot.function form, for example
+	_0000:01:00.0_.
+
+_SWAY_DRM_IGNORED_DEVICES_
+	Comma-separated absolute paths to DRM card or render nodes. Prefer stable
+	paths under /dev/dri/by-path.
+
+These variables are read at startup and changes require a restart. They only
+apply when the session uses the native DRM backend: WLR_BACKENDS must be unset
+or select drm, optionally together with libinput. Nested and headless sessions
+ignore them. If all DRM devices are ignored, sway fails to start. blacksway
+does not bind or unbind kernel drivers.
+
+When either variable is set, WLR_DRM_DEVICES is ignored. Without this policy,
+WLR_DRM_DEVICES and WLR_RENDER_DRM_DEVICE can still be used to select devices.
+WLR_RENDER_DRM_DEVICE and the WLR_LIBINPUT_NO_DEVICES behavior are unchanged.
+DRM device exclusion is best-effort: the wlroots renderer setup may still
+enumerate or temporarily open GPU devices while initializing EGL.
+
 # AUTHORS
 
-Maintained by Simon Ser <contact@emersion.fr>, who is assisted by other open
-source contributors. For more information about sway development, see
-<https://github.com/swaywm/sway>.
+blacksway is an independent fork of sway. Upstream sway is maintained by Simon
+Ser <contact@emersion.fr>, who is assisted by other open source contributors.
+For more information about upstream sway, see <https://github.com/swaywm/sway>.
 
 # SEE ALSO
 

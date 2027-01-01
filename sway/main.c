@@ -381,7 +381,7 @@ int main(int argc, char **argv) {
 
 	struct swaynag_instance nag_gpu = (struct swaynag_instance){
 		.args = "--type error "
-			"--message 'Proprietary GPU drivers are not supported by sway. Do not report issues.' "
+			"--message 'Unsupported GPU drivers are in use. Do not report issues.' "
 			"--detailed-message",
 		.detailed = true,
 	};
