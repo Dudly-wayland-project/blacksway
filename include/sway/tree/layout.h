@@ -32,6 +32,7 @@ struct sway_layout_state {
 	bool dwindle_fixed_split;
 	double scrolling_extent;
 	double scrolling_offset;
+	int scrolling_scroll_step;
 
 	// Classic layout saved while a master/scrolling workspace is active.
 	enum sway_container_layout classic_layout;
@@ -110,5 +111,34 @@ bool sway_layout_master_move(struct sway_workspace *workspace,
  */
 bool sway_layout_master_resize(struct sway_workspace *workspace,
 		struct sway_container *container, uint32_t axis, int amount);
+
+/**
+ * Insert a new window as a scrolling column beside the focused column.
+ */
+bool sway_layout_scrolling_insert(struct sway_workspace *workspace,
+		struct sway_container *focused,
+		struct sway_container *new_container);
+
+/**
+ * Move a scrolling window between columns or rows.
+ */
+bool sway_layout_scrolling_move(struct sway_workspace *workspace,
+		struct sway_container *container, enum wlr_direction direction);
+
+/**
+ * Resize the scrolling column containing the focused container.
+ */
+bool sway_layout_scrolling_resize(struct sway_workspace *workspace,
+		struct sway_container *container, uint32_t axis, int amount);
+
+/**
+ * Adjust or center the scrolling strip and reveal the focused column.
+ */
+bool sway_layout_scrolling_scroll(struct sway_workspace *workspace,
+		double delta);
+bool sway_layout_scrolling_center(struct sway_workspace *workspace,
+		struct sway_container *focused);
+void sway_layout_scrolling_reveal(struct sway_workspace *workspace,
+		struct sway_container *focused);
 
 #endif

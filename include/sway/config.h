@@ -529,6 +529,7 @@ struct sway_config {
 	enum sway_master_position master_position;
 	bool master_new_on_top;
 	bool master_new_becomes_master;
+	int scrolling_scroll_step;
 	char *font; // Used for IPC.
 	PangoFontDescription *font_description; // Used internally for rendering and validating.
 	int font_height;

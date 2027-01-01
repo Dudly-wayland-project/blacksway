@@ -233,9 +233,10 @@ set|plus|minus|toggle <amount>
 	Sets the layout mode of the current workspace. _classic_ restores the saved
 	classic workspace layout. _dwindle_ splits new windows along the focused
 	tile's longer edge. _master_ keeps master tiles in the first area and the
-	remaining tiles in the stack. _scrolling_ selects the ordered strip layout.
-	Classic split, tabbed and stacked containers remain available inside the
-	workspace.
+	remaining tiles in the stack. _scrolling_ arranges top-level columns in a
+	horizontal strip; each column has a width extent and may contain stacked
+	rows. Classic split, tabbed and stacked containers remain available inside
+	the workspace.
 
 *layout* toggle [split|all]
 	Cycles the layout mode of the focused container though a preset list of
@@ -270,6 +271,17 @@ set|plus|minus|toggle <amount>
 *master_position* left|right|center
 	Places the master area on the left, right, or between two balanced stack
 	columns. Default is _left_.
+
+*layout_scroll* left|right|up|down [<px>]
+	Scrolls the current scrolling workspace strip toward the start or end by
+	_<px>_ logical pixels, or by *scrolling_scroll_step* when omitted.
+
+*layout_scroll* column_center
+	Centers the focused scrolling column in the workspace viewport.
+
+*scrolling_scroll_step* <1..1000>
+	Sets the default number of logical pixels moved by *layout_scroll*. Default
+	is _60_.
 
 *max_render_time* off|<msec>
 	Controls when the relevant application is told to render this window, as a

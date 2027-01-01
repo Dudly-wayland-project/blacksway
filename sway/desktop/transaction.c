@@ -708,11 +708,47 @@ static void arrange_children_absolute(list_t *children,
 	}
 }
 
+static void arrange_children_scrolling(struct sway_workspace *ws) {
+	double viewport_left = ws->current.x;
+	double viewport_top = ws->current.y;
+	double viewport_right = viewport_left + ws->current.width;
+	for (int i = 0; i < ws->current.tiling->length; i++) {
+		struct sway_container *child = ws->current.tiling->items[i];
+		int x = round(child->current.x - viewport_left);
+		int y = round(child->current.y - viewport_top);
+		int child_width = child->current.width;
+		int child_height = child->current.height;
+		bool visible = child_width > 0 && child_height > 0 &&
+			child->current.x < viewport_right &&
+			child->current.x + child_width > viewport_left;
+		if (!visible) {
+			blacksway_scene_node_set_enabled(&child->scene_tree->node,
+				false);
+			disable_container(child);
+			continue;
+		}
+		blacksway_scene_node_set_enabled(&child->border.tree->node, true);
+		blacksway_scene_node_set_enabled(&child->content_tree->node, true);
+		blacksway_scene_node_set_enabled(&child->blur->node,
+			child->blur_enabled);
+		blacksway_scene_node_set_enabled(&child->scene_tree->node, true);
+		blacksway_scene_node_set_position(&child->scene_tree->node, x, y);
+		blacksway_scene_node_reparent(&child->scene_tree->node,
+			ws->layers.tiling);
+		arrange_container(child, child_width, child_height, true,
+			ws->gaps_inner);
+	}
+}
+
 static void arrange_workspace_tiling(struct sway_workspace *ws,
 		int width, int height) {
 	if (ws->current.layout_state.mode == SWAY_LAYOUT_MASTER) {
 		arrange_children_absolute(ws->current.tiling, ws->layers.tiling,
 			ws->current.x, ws->current.y, ws->gaps_inner);
+		return;
+	}
+	if (ws->current.layout_state.mode == SWAY_LAYOUT_SCROLLING) {
+		arrange_children_scrolling(ws);
 		return;
 	}
 	enum sway_container_layout layout = sway_layout_effective_classic_layout(

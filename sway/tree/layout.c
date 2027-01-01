@@ -438,6 +438,124 @@ static void apply_master_layout(struct sway_workspace *workspace,
 		&stack_box, workspace->gaps_inner);
 }
 
+static double scrolling_default_extent(struct sway_workspace *workspace) {
+	double extent = workspace->layout_state.scrolling_extent;
+	if (!isfinite(extent) || extent <= 0) {
+		extent = 0.5;
+	}
+	return fmin(4.0, fmax(0.1, extent));
+}
+
+static double scrolling_column_extent(struct sway_workspace *workspace,
+		struct sway_container *column) {
+	double extent = column->scrolling_extent;
+	if (!isfinite(extent) || extent <= 0) {
+		return scrolling_default_extent(workspace);
+	}
+	return fmin(4.0, fmax(0.1, extent));
+}
+
+static double scrolling_total_width(struct sway_workspace *workspace,
+		double viewport_width) {
+	int count = workspace->tiling->length;
+	if (count <= 0) {
+		return 0;
+	}
+	double gap = fmax(0, workspace->gaps_inner);
+	double total = 0;
+	for (int i = 0; i < count; ++i) {
+		struct sway_container *column = workspace->tiling->items[i];
+		total += round(scrolling_column_extent(workspace, column) *
+			viewport_width);
+		if (i < count - 1) {
+			total += gap;
+		}
+	}
+	return total;
+}
+
+static struct sway_container *scrolling_find_column(
+		struct sway_workspace *workspace, struct sway_container *container) {
+	if (!workspace || !container ||
+			container->pending.workspace != workspace ||
+			container_is_floating_or_child(container)) {
+		return NULL;
+	}
+	while (container->pending.parent) {
+		container = container->pending.parent;
+	}
+	if (container->pending.workspace != workspace ||
+			list_find(workspace->tiling, container) == -1) {
+		return NULL;
+	}
+	return container;
+}
+
+static bool scrolling_column_metrics(struct sway_workspace *workspace,
+		struct sway_container *column, double *out_offset,
+		double *out_width, double *out_total) {
+	if (!workspace || !column || workspace->width <= 0) {
+		return false;
+	}
+	int index = list_find(workspace->tiling, column);
+	if (index < 0) {
+		return false;
+	}
+	double viewport_width = workspace->width;
+	double gap = fmax(0, workspace->gaps_inner);
+	double x = 0;
+	for (int i = 0; i < index; ++i) {
+		struct sway_container *sibling = workspace->tiling->items[i];
+		x += round(scrolling_column_extent(workspace, sibling) *
+			viewport_width) + gap;
+	}
+	*out_offset = x;
+	*out_width = round(scrolling_column_extent(workspace, column) *
+		viewport_width);
+	*out_total = scrolling_total_width(workspace, viewport_width);
+	return true;
+}
+
+static void apply_scrolling_layout(struct sway_workspace *workspace,
+		struct wlr_box *parent) {
+	int count = workspace->tiling->length;
+	if (count <= 0) {
+		workspace->layout_state.scrolling_offset = 0;
+		return;
+	}
+	double gap = fmax(0, workspace->gaps_inner);
+	double total = scrolling_total_width(workspace, parent->width);
+	double max_offset = fmax(0, total - parent->width);
+	double offset = workspace->layout_state.scrolling_offset;
+	if (!isfinite(offset) || offset < 0) {
+		offset = 0;
+	}
+	if (offset > max_offset) {
+		offset = max_offset;
+	}
+	workspace->layout_state.scrolling_offset = offset;
+	double x = parent->x;
+	if (total <= parent->width) {
+		x += round((parent->width - total) / 2.0);
+	} else {
+		x -= offset;
+	}
+	for (int i = 0; i < count; ++i) {
+		struct sway_container *column = workspace->tiling->items[i];
+		double width = round(scrolling_column_extent(workspace, column) *
+			parent->width);
+		column->pending.x = x;
+		column->pending.y = parent->y;
+		column->pending.width = width;
+		column->pending.height = parent->height;
+		if (column->pending.width < 10 || column->pending.height < 10) {
+			column->pending.width = 0;
+			column->pending.height = 0;
+		}
+		x += width + gap;
+	}
+}
+
 void sway_layout_apply_workspace(struct sway_workspace *workspace,
 		struct wlr_box *parent) {
 	switch (workspace->layout_state.mode) {
@@ -450,8 +568,7 @@ void sway_layout_apply_workspace(struct sway_workspace *workspace,
 		apply_master_layout(workspace, parent);
 		break;
 	case SWAY_LAYOUT_SCROLLING:
-		// The dedicated scrolling geometry engine is added in a later phase.
-		sway_layout_apply_classic(workspace->tiling, L_HORIZ, parent);
+		apply_scrolling_layout(workspace, parent);
 		break;
 	}
 }
@@ -468,6 +585,7 @@ void sway_layout_state_init(struct sway_layout_state *state) {
 	state->dwindle_fixed_split = false;
 	state->scrolling_extent = 0.5;
 	state->scrolling_offset = 0.0;
+	state->scrolling_scroll_step = 60;
 	state->classic_layout = L_NONE;
 }
 
@@ -604,6 +722,14 @@ void sway_layout_set_workspace_mode(struct sway_workspace *workspace,
 			struct sway_container *child = workspace->tiling->items[i];
 			child->height_fraction = 0;
 		}
+	}
+	if (mode == SWAY_LAYOUT_SCROLLING && old_mode != SWAY_LAYOUT_SCROLLING) {
+		double extent = scrolling_default_extent(workspace);
+		for (int i = 0; i < workspace->tiling->length; ++i) {
+			struct sway_container *child = workspace->tiling->items[i];
+			child->scrolling_extent = extent;
+		}
+		workspace->layout_state.scrolling_offset = 0;
 	}
 	workspace_update_representation(workspace);
 	node_set_dirty(&workspace->node);
@@ -960,4 +1086,286 @@ bool sway_layout_master_resize(struct sway_workspace *workspace,
 	node_set_dirty(&container->node);
 	node_set_dirty(&workspace->node);
 	return true;
+}
+
+
+bool sway_layout_scrolling_insert(struct sway_workspace *workspace,
+		struct sway_container *focused,
+		struct sway_container *new_container) {
+	if (!workspace || !new_container ||
+			workspace->layout_state.mode != SWAY_LAYOUT_SCROLLING ||
+			new_container->pending.parent ||
+			new_container->pending.workspace) {
+		return false;
+	}
+	new_container->scrolling_extent = scrolling_default_extent(workspace);
+	int index = workspace->tiling->length;
+	struct sway_container *column = scrolling_find_column(workspace, focused);
+	if (column) {
+		int column_index = list_find(workspace->tiling, column);
+		if (column_index >= 0) {
+			index = column_index + 1;
+		}
+	}
+	workspace_insert_tiling_direct(workspace, new_container, index);
+	return true;
+}
+
+bool sway_layout_scrolling_move(struct sway_workspace *workspace,
+		struct sway_container *container, enum wlr_direction direction) {
+	if (!workspace || !container ||
+			workspace->layout_state.mode != SWAY_LAYOUT_SCROLLING ||
+			container_is_floating_or_child(container)) {
+		return false;
+	}
+	struct sway_container *column = scrolling_find_column(workspace, container);
+	if (!column) {
+		return false;
+	}
+	struct sway_container *tile = container;
+	while (tile->pending.parent && tile->pending.parent != column) {
+		tile = tile->pending.parent;
+	}
+	if (tile->pending.parent != column) {
+		tile = column;
+	}
+
+	if (direction == WLR_DIRECTION_UP || direction == WLR_DIRECTION_DOWN) {
+		if (column == container || !column->pending.children ||
+				column->pending.children->length < 2 ||
+				column->pending.layout != L_VERT) {
+			return false;
+		}
+		int index = list_find(column->pending.children, tile);
+		int target = index + (direction == WLR_DIRECTION_UP ? -1 : 1);
+		if (index < 0 || target < 0 ||
+				target >= (int)column->pending.children->length) {
+			return false;
+		}
+		struct sway_container *other = column->pending.children->items[target];
+		column->pending.children->items[index] = other;
+		column->pending.children->items[target] = tile;
+		double fraction = tile->height_fraction;
+		tile->height_fraction = other->height_fraction;
+		other->height_fraction = fraction;
+		node_set_dirty(&tile->node);
+		node_set_dirty(&other->node);
+		node_set_dirty(&column->node);
+		container_update_representation(column);
+		return true;
+	}
+
+	bool left = direction == WLR_DIRECTION_LEFT;
+	int column_index = list_find(workspace->tiling, column);
+	if (column_index < 0) {
+		return false;
+	}
+
+	if (column != tile && column->pending.children &&
+			column->pending.children->length > 1) {
+		double column_extent = scrolling_column_extent(workspace, column);
+		container_detach(tile);
+		int insert_index = column_index + (left ? 0 : 1);
+		if (column->pending.children->length == 1) {
+			struct sway_container *remaining =
+				column->pending.children->items[0];
+			remaining->scrolling_extent = column_extent;
+			container_detach(remaining);
+			container_replace(column, remaining);
+			container_begin_destroy(column);
+			insert_index = column_index + (left ? 0 : 1);
+		} else {
+			container_update_representation(column);
+			node_set_dirty(&column->node);
+		}
+		tile->scrolling_extent = scrolling_default_extent(workspace);
+		tile->height_fraction = 0;
+		tile->width_fraction = 0;
+		workspace_insert_tiling_direct(workspace, tile, insert_index);
+		workspace_update_representation(workspace);
+		node_set_dirty(&workspace->node);
+		return true;
+	}
+
+	if (!column->view) {
+		return false;
+	}
+	int target_index = column_index + (left ? -1 : 1);
+	if (target_index < 0 ||
+			target_index >= (int)workspace->tiling->length) {
+		return false;
+	}
+	struct sway_container *target_column =
+		workspace->tiling->items[target_index];
+	double target_extent = scrolling_column_extent(workspace, target_column);
+	struct sway_container *new_column = NULL;
+	if (target_column->view) {
+		new_column = container_create(NULL);
+		if (!new_column) {
+			return false;
+		}
+		new_column->pending.layout = L_VERT;
+		new_column->pending.x = target_column->pending.x;
+		new_column->pending.y = target_column->pending.y;
+		new_column->pending.width = target_column->pending.width;
+		new_column->pending.height = target_column->pending.height;
+		new_column->scrolling_extent = target_extent;
+	}
+	container_detach(column);
+	if (new_column) {
+		container_replace(target_column, new_column);
+		target_column->height_fraction = 0;
+		column->height_fraction = 0;
+		column->scrolling_extent = 0;
+		column->width_fraction = 0;
+		if (left) {
+			container_add_child(new_column, column);
+			container_add_child(new_column, target_column);
+		} else {
+			container_add_child(new_column, target_column);
+			container_add_child(new_column, column);
+		}
+		container_update_representation(new_column);
+		node_set_dirty(&new_column->node);
+	} else {
+		if (target_column->pending.layout != L_VERT) {
+			target_column->pending.layout = L_VERT;
+			for (int i = 0; i < target_column->pending.children->length;
+					++i) {
+				struct sway_container *child =
+					target_column->pending.children->items[i];
+				child->height_fraction = 0;
+			}
+		}
+		column->height_fraction = 0;
+		column->scrolling_extent = 0;
+		column->width_fraction = 0;
+		if (left) {
+			container_insert_child(target_column, column, 0);
+		} else {
+			container_add_child(target_column, column);
+		}
+		container_update_representation(target_column);
+		node_set_dirty(&target_column->node);
+	}
+	workspace_update_representation(workspace);
+	node_set_dirty(&workspace->node);
+	return true;
+}
+
+bool sway_layout_scrolling_resize(struct sway_workspace *workspace,
+		struct sway_container *container, uint32_t axis, int amount) {
+	if (!workspace || !container ||
+			workspace->layout_state.mode != SWAY_LAYOUT_SCROLLING ||
+			container_is_floating_or_child(container) ||
+			workspace->width <= 0) {
+		return false;
+	}
+	if (!(axis & (WLR_EDGE_LEFT | WLR_EDGE_RIGHT))) {
+		return false;
+	}
+	struct sway_container *column =
+		scrolling_find_column(workspace, container);
+	if (!column) {
+		return false;
+	}
+	double extent = scrolling_column_extent(workspace, column);
+	double delta = (double)amount / workspace->width;
+	double new_extent = fmin(4.0, fmax(0.1, extent + delta));
+	if (fabs(new_extent - extent) < 1e-9) {
+		return false;
+	}
+	column->scrolling_extent = new_extent;
+	node_set_dirty(&column->node);
+	node_set_dirty(&workspace->node);
+	return true;
+}
+
+static bool scrolling_apply_offset(struct sway_workspace *workspace,
+		double offset) {
+	if (!workspace || workspace->width <= 0) {
+		return false;
+	}
+	double total = scrolling_total_width(workspace, workspace->width);
+	double max_offset = fmax(0, total - workspace->width);
+	offset = fmin(max_offset, fmax(0, offset));
+	if (fabs(offset - workspace->layout_state.scrolling_offset) < 1e-9) {
+		return false;
+	}
+	workspace->layout_state.scrolling_offset = offset;
+	node_set_dirty(&workspace->node);
+	if (workspace->output) {
+		arrange_workspace(workspace);
+	}
+	return true;
+}
+
+bool sway_layout_scrolling_scroll(struct sway_workspace *workspace,
+		double delta) {
+	if (!workspace ||
+			workspace->layout_state.mode != SWAY_LAYOUT_SCROLLING) {
+		return false;
+	}
+	double offset = workspace->layout_state.scrolling_offset;
+	if (!isfinite(offset) || offset < 0) {
+		offset = 0;
+	}
+	return scrolling_apply_offset(workspace, offset + delta);
+}
+
+bool sway_layout_scrolling_center(struct sway_workspace *workspace,
+		struct sway_container *focused) {
+	if (!workspace ||
+			workspace->layout_state.mode != SWAY_LAYOUT_SCROLLING) {
+		return false;
+	}
+	struct sway_container *column =
+		scrolling_find_column(workspace, focused);
+	if (!column) {
+		return false;
+	}
+	double col_offset, col_width, total;
+	if (!scrolling_column_metrics(workspace, column, &col_offset,
+			&col_width, &total)) {
+		return false;
+	}
+	return scrolling_apply_offset(workspace,
+		col_offset + col_width / 2.0 - workspace->width / 2.0);
+}
+
+void sway_layout_scrolling_reveal(struct sway_workspace *workspace,
+		struct sway_container *focused) {
+	if (!workspace ||
+			workspace->layout_state.mode != SWAY_LAYOUT_SCROLLING ||
+			!focused || workspace->width <= 0) {
+		return;
+	}
+	struct sway_container *column =
+		scrolling_find_column(workspace, focused);
+	if (!column) {
+		return;
+	}
+	double col_offset, col_width, total;
+	if (!scrolling_column_metrics(workspace, column, &col_offset,
+			&col_width, &total)) {
+		return;
+	}
+	if (total <= workspace->width) {
+		scrolling_apply_offset(workspace, 0);
+		return;
+	}
+	double max_offset = total - workspace->width;
+	double offset = workspace->layout_state.scrolling_offset;
+	if (!isfinite(offset) || offset < 0) {
+		offset = 0;
+	}
+	if (offset > max_offset) {
+		offset = max_offset;
+	}
+	if (col_offset < offset) {
+		offset = col_offset;
+	} else if (col_offset + col_width > offset + workspace->width) {
+		offset = col_offset + col_width - workspace->width;
+	}
+	scrolling_apply_offset(workspace, offset);
 }

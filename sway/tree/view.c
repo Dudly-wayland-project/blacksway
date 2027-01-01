@@ -908,6 +908,10 @@ void view_map(struct sway_view *view, struct wlr_surface *wlr_surface,
 		if (!inserted) {
 			inserted = sway_layout_master_insert(ws, container);
 		}
+		if (!inserted) {
+			inserted = sway_layout_scrolling_insert(ws, target_sibling,
+				container);
+		}
 	}
 	if (!inserted) {
 		if (target_sibling) {

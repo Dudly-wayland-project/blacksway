@@ -128,6 +128,8 @@ struct sway_container {
 	// The share of the space of parent container this container occupies
 	double width_fraction;
 	double height_fraction;
+	// Column extent while this top-level container is a scrolling column.
+	double scrolling_extent;
 
 	// The share of space of the parent container that all children occupy
 	// Used for doing the resize calculations

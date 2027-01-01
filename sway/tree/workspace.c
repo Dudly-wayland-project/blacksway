@@ -229,6 +229,7 @@ struct sway_workspace *workspace_create(struct sway_output *output,
 	ws->layout_state.master_new_on_top = config->master_new_on_top;
 	ws->layout_state.master_new_becomes_master =
 		config->master_new_becomes_master;
+	ws->layout_state.scrolling_scroll_step = config->scrolling_scroll_step;
 	if (ws->layout_state.mode == SWAY_LAYOUT_MASTER ||
 			ws->layout_state.mode == SWAY_LAYOUT_SCROLLING) {
 		ws->layout_state.classic_layout = ws->layout;

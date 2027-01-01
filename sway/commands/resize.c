@@ -79,6 +79,17 @@ void container_resize_tiled(struct sway_container *con,
 		return;
 	}
 
+	struct sway_workspace *scroll_ws = con->pending.workspace;
+	if (scroll_ws &&
+			scroll_ws->layout_state.mode == SWAY_LAYOUT_SCROLLING &&
+			!container_is_floating_or_child(con) &&
+			(axis & (WLR_EDGE_LEFT | WLR_EDGE_RIGHT))) {
+		if (sway_layout_scrolling_resize(scroll_ws, con, axis, amount)) {
+			arrange_workspace(scroll_ws);
+		}
+		return;
+	}
+
 	con = container_find_resize_parent(con, axis);
 	if (!con) {
 		// Can't resize in this direction
@@ -285,12 +296,29 @@ static struct cmd_results *resize_adjust_tiled(uint32_t axis,
 	struct sway_workspace *workspace = current->pending.workspace;
 	double old_master_fraction = workspace ?
 		workspace->layout_state.master_fraction : 0;
+	struct sway_container *scroll_column = NULL;
+	double old_scroll_extent = 0;
+	if (workspace &&
+			workspace->layout_state.mode == SWAY_LAYOUT_SCROLLING) {
+		scroll_column = current;
+		while (scroll_column->pending.parent) {
+			scroll_column = scroll_column->pending.parent;
+		}
+		if (scroll_column->pending.workspace != workspace) {
+			scroll_column = NULL;
+		} else {
+			old_scroll_extent = scroll_column->scrolling_extent;
+		}
+	}
 	container_resize_tiled(current, axis, amount->amount);
 	bool master_changed = workspace &&
 		workspace->layout_state.mode == SWAY_LAYOUT_MASTER &&
 		workspace->layout_state.master_fraction != old_master_fraction;
+	bool scroll_changed = scroll_column &&
+		scroll_column->scrolling_extent != old_scroll_extent;
 	if (current->width_fraction == old_width &&
-			current->height_fraction == old_height && !master_changed) {
+			current->height_fraction == old_height &&
+			!master_changed && !scroll_changed) {
 		return cmd_results_new(CMD_INVALID, "Cannot resize any further");
 	}
 	return cmd_results_new(CMD_SUCCESS, NULL);

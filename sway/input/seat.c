@@ -30,6 +30,7 @@
 #include "sway/output.h"
 #include "sway/server.h"
 #include "sway/tree/arrange.h"
+#include "sway/tree/layout.h"
 #include "sway/tree/container.h"
 #include "sway/tree/root.h"
 #include "sway/tree/view.h"
@@ -1244,6 +1245,11 @@ static void seat_set_workspace_focus(struct sway_seat *seat, struct sway_node *n
 		workspace_consider_destroy(last_workspace);
 	}
 	seat->has_focus = true;
+
+	if (container && new_workspace &&
+			new_workspace->layout_state.mode == SWAY_LAYOUT_SCROLLING) {
+		sway_layout_scrolling_reveal(new_workspace, container);
+	}
 
 	if (config->smart_gaps && new_workspace) {
 		// When smart gaps is on, gaps may change when the focus changes so

@@ -164,6 +164,8 @@ sway_cmd cmd_ipc;
 sway_cmd cmd_kill;
 sway_cmd cmd_layer_effects;
 sway_cmd cmd_layout;
+sway_cmd cmd_layout_scroll;
+sway_cmd cmd_scrolling_scroll_step;
 sway_cmd cmd_dwindle_new_toward_cursor;
 sway_cmd cmd_dwindle_preserve_split;
 sway_cmd cmd_master_count;

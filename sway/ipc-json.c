@@ -632,6 +632,9 @@ static void ipc_json_describe_workspace(struct sway_workspace *workspace,
 			json_object_new_double(workspace->layout_state.scrolling_extent));
 	json_object_object_add(object, "scrolling_offset",
 			json_object_new_double(workspace->layout_state.scrolling_offset));
+	json_object_object_add(object, "scrolling_scroll_step",
+			json_object_new_int(
+				workspace->layout_state.scrolling_scroll_step));
 	json_object_object_add(object, "dwindle_preserve_split",
 			json_object_new_boolean(
 				workspace->layout_state.dwindle_preserve_split));

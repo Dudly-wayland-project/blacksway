@@ -730,6 +730,22 @@ static struct cmd_results *cmd_move_in_direction(
 		return cmd_results_new(CMD_SUCCESS, NULL);
 	}
 
+	if (old_ws && old_ws->layout_state.mode == SWAY_LAYOUT_SCROLLING &&
+			!container_is_floating(container)) {
+		if (sway_layout_scrolling_move(old_ws, container, direction)) {
+			if (root->fullscreen_global) {
+				arrange_root();
+			} else {
+				arrange_workspace(old_ws);
+			}
+			if (container->view) {
+				ipc_event_window(container, "move");
+			}
+			container_end_mouse_operation(container);
+		}
+		return cmd_results_new(CMD_SUCCESS, NULL);
+	}
+
 	if (!container_move_in_direction(container, direction)) {
 		// Container didn't move
 		return cmd_results_new(CMD_SUCCESS, NULL);

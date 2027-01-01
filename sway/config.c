@@ -281,6 +281,7 @@ static void config_defaults(struct sway_config *config) {
 	config->master_position = SWAY_MASTER_LEFT;
 	config->master_new_on_top = true;
 	config->master_new_becomes_master = false;
+	config->scrolling_scroll_step = 60;
 	config->default_orientation = L_NONE;
 	if (!(config->font = strdup("monospace 10"))) goto cleanup;
 	config->font_description = pango_font_description_from_string(config->font);

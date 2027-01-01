@@ -118,6 +118,11 @@ Every change must preserve or improve:
     `master_count` tiles are in the master area and the rest form the stack.
     Reset stale row fractions when tiles cross areas or change position, and
     keep transaction scene arrangement aligned with the pending boxes.
+  - Scrolling layout also uses `workspace->tiling` order for columns; each
+    column carries `scrolling_extent` and `workspace->layout_state.scrolling_offset`
+    is kept clamped. Reveal the focused column on focus changes, keep
+    offscreen columns disabled in the transaction scene arrangement, and avoid
+    per-frame allocations in scrolling geometry.
 - **NVIDIA DRM detection** (`sway/nvidia.c`)
   - `sway_renderer_is_nvidia()` checks the renderer DRM fd driver name; keep it
     free of rendering-side effects.
