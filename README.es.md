@@ -1,24 +1,12 @@
-# sway
+# blacksway
 
-sway es un compositor de [Wayland](http://wayland.freedesktop.org/) compatible con [i3](https://i3wm.org/).
+> **Nota:** blacksway es un fork independiente de [sway] y no está controlado por el proyecto sway ni afiliado a él.
+
+blacksway es un compositor de [Wayland](http://wayland.freedesktop.org/) compatible con [i3](https://i3wm.org/).
 Lea el [FAQ](https://github.com/swaywm/sway/wiki). Únase al [canal de IRC](https://web.libera.chat/gamja/?channels=#sway) (#sway on
 irc.libera.chat).
 
-## Firmas de las versiones
-
-Las distintas versiones están firmadas con [E88F5E48](https://keys.openpgp.org/search?q=34FF9526CFEF0E97A340E2E40FDE7BE0E88F5E48)
-y publicadas [en GitHub](https://github.com/swaywm/sway/releases).
-
 ## Instalación
-
-### Usando paquetes
-
-Sway está disponible en muchas distribuciones. Pruebe instalando el paquete "sway" desde la suya.
-Si no está disponible, puede consultar [esta documentación](https://github.com/swaywm/sway/wiki/Unsupported-packages) 
-y así obtener información acerca de como instalarlo.
-
-Si está interesado en crear un paquete para su distribución, únase al canal de IRC  o
-escriba un email a sir@cmpwn.com
 
 ### Compilando el código fuente
 
@@ -55,3 +43,5 @@ Ejecute `man 5 sway` para obtener información sobre la configuración.
 
 Ejecute `sway` desde su consola. Algunos gestores de pantalla pueden funcionar sin estar 
 soportados por `sway` (sabemos que gdm funciona bastante bien).
+
+[sway]: https://github.com/swaywm/sway

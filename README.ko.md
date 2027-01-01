@@ -1,23 +1,11 @@
-# sway
+# blacksway
 
-sway는 [i3](https://i3wm.org/)-호환 [Wayland](http://wayland.freedesktop.org/) 컴포지터입니다.
+> **참고:** blacksway는 [sway]의 독립적인 fork이며 sway 프로젝트의 통제를 받지 않으며 이와 제휴하지 않습니다.
+
+blacksway는 [i3](https://i3wm.org/)-호환 [Wayland](http://wayland.freedesktop.org/) 컴포지터입니다.
 [FAQ](https://github.com/swaywm/sway/wiki)를 읽어보세요. [IRC 채널](https://web.libera.chat/gamja/?channels=#sway) (#sway on irc.libera.chat)도 있습니다.
 
-## 릴리즈 서명
-
-릴리즈는 [E88F5E48](https://keys.openpgp.org/search?q=34FF9526CFEF0E97A340E2E40FDE7BE0E88F5E48)에서 서명되고,
-[GitHub에서](https://github.com/swaywm/sway/releases) 공개되고 있습니다.
-
 ## 설치
-
-### 패키지를 통한 설치
-
-Sway는 많은 배포판에서 이용할 수 있습니다. "sway" 패키지를 설치해 보세요.
-만약 없다면, [위키 페이지](https://github.com/swaywm/sway/wiki/Unsupported-packages)를 확인하세요.
-해당 배포판에 대한 설치 정보를 확인할 수 있습니다.
-
-당신의 배포판에 sway 패키지를 제공하고 싶다면,
-IRC 채널을 방문하거나 sir@cmpwn.com으로 이메일을 보내 상담 받으세요.
 
 ### 소스를 통한 컴파일
 
@@ -53,3 +41,5 @@ i3를 이미 사용 중이라면, i3 config을 `~/.config/sway/config`로 복사
 ## 실행
 
 TTY나 display manager에서 `sway`를 실행하세요.
+
+[sway]: https://github.com/swaywm/sway

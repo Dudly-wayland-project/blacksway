@@ -1,22 +1,11 @@
-# Sway
+# blacksway
 
-Sway er en [i3]-kompatibel [Wayland] compositor. Læs [Ofte stillede spørgsmål].
+> **Bemærk:** blacksway er en uafhængig fork af [sway] og er ikke kontrolleret af eller tilknyttet sway-projektet.
+
+blacksway er en [i3]-kompatibel [Wayland] compositor. Læs [Ofte stillede spørgsmål].
 Deltag på [IRC kanalen][IRC kanal] \(#sway på irc.libera.chat).
 
-## Udgivelses Signaturer
-
-Udgivelser er signeret med [E88F5E48] og publiceret [på GitHub][GitHub
-releases].
-
 ## Installation
-
-### Fra pakker
-
-Sway er tilgængelig i mange distributioner. Prøv at installere "sway" pakken
-fra din.
-
-Hvis du er interesseret i at pakke Sway til din distribution, kan du tage forbi
-IRC kanalen eller sende en email til sir@cmpwn.com for rådgivning.
 
 ### Kompilering fra kildekode
 
@@ -60,8 +49,8 @@ Kør `sway` fra en TTY eller fra en display manager.
 [Wayland]: http://wayland.freedesktop.org/
 [Ofte stillede spørgsmål]: https://github.com/swaywm/sway/wiki
 [IRC kanal]: https://web.libera.chat/gamja/?channels=#sway
-[E88F5E48]: https://keys.openpgp.org/search?q=34FF9526CFEF0E97A340E2E40FDE7BE0E88F5E48
-[GitHub releases]: https://github.com/swaywm/sway/releases
 [Opsætning til udvikling]: https://github.com/swaywm/sway/wiki/Development-Setup
 [wlroots]: https://gitlab.freedesktop.org/wlroots/wlroots
 [scdoc]: https://git.sr.ht/~sircmpwn/scdoc
+
+[sway]: https://github.com/swaywm/sway

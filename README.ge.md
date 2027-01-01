@@ -1,17 +1,11 @@
-# sway
+# blacksway
 
-sway არის [i3]-თავსებადი [Wayland]-ის კომპოზიტორი. მეტი ინფორმაციისთვის იხილეთ 
+> **შენიშვნა:** blacksway არის [sway]-ის დამოუკიდებელი fork და არ კონტროლდება sway პროექტის მიერ და არც მასთან არის დაკავშირებული.
+
+blacksway არის [i3]-თავსებადი [Wayland]-ის კომპოზიტორი. მეტი ინფორმაციისთვის იხილეთ
 [FAQ]. დაუკავშირდით [IRC არხს][IRC channel] \(#sway irc.libera.chat-ზე).
 
-## გამოშვების ხელმოწერები
-
-გამოშვებები ხელმოწერილია [E88F5E48]-ით და გამოქვეყნებულია [GitHub-ზე][GitHub releases].
-
 ## ინსტალაცია
-
-### რეპოზიტორიიდან
-
-Sway არის ხელმისაწვდომი ბევრი დისტრიბუტაციისთვის. ცადეთ "sway" პაკეტის ინსტალაცია თქვენთვის.
 
 ### კოდის კომპილაცია
 
@@ -54,8 +48,8 @@ _\* Compile-time dep_
 [Wayland]: http://wayland.freedesktop.org/
 [FAQ]: https://github.com/swaywm/sway/wiki
 [IRC channel]: https://web.libera.chat/gamja/?channels=#sway
-[E88F5E48]: https://keys.openpgp.org/search?q=34FF9526CFEF0E97A340E2E40FDE7BE0E88F5E48
-[GitHub releases]: https://github.com/swaywm/sway/releases
 [Development setup]: https://github.com/swaywm/sway/wiki/Development-Setup
 [wlroots]: https://gitlab.freedesktop.org/wlroots/wlroots
 [scdoc]: https://git.sr.ht/~sircmpwn/scdoc
+
+[sway]: https://github.com/swaywm/sway

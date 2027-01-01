@@ -1,17 +1,11 @@
-# sway
+# blacksway
 
-sway 是和 [i3](https://i3wm.org/) 兼容的 [Wayland](http://wayland.freedesktop.org/) compositor。
+> **注意：** blacksway 是 [sway] 的独立 fork，不受 sway 项目控制，也与 sway 项目无关。
+
+blacksway 是和 [i3](https://i3wm.org/) 兼容的 [Wayland](http://wayland.freedesktop.org/) compositor。
  [查看FAQ](https://github.com/swaywm/sway/wiki)/ [加入IRC频道](https://web.libera.chat/gamja/?channels=#sway) (#sway on irc.libera.chat)
 
-## 发行签名
-
-每个发行版都以 [E88F5E48](https://keys.openpgp.org/search?q=34FF9526CFEF0E97A340E2E40FDE7BE0E88F5E48) 的密钥签名并发布在 [GitHub](https://github.com/swaywm/sway/releases)上。
-
 ## 安装
-
-### 从包管理器安装
-
-Sway 在很多发行版中可用。请尝试在你的发行版中安装 `sway` 。
 
 ### 从源码编译
 
@@ -48,3 +42,5 @@ _\*编译时依赖_
 
 从 TTY 中运行 `sway`。 某些显示管理器（Display Manager）也许可以工作但不被 sway 支持。
 (已知 gdm 工作得非常好)。
+
+[sway]: https://github.com/swaywm/sway

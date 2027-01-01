@@ -1,19 +1,12 @@
-# sway
+# blacksway
 
-sway je [waylandový][Wayland] kompozitor kompatibilní s [i3]. Přečtěte si
+> **Poznámka:** blacksway je nezávislý fork [sway] a není ovládán projektem sway ani s ním není spojen.
+
+blacksway je [waylandový][Wayland] kompozitor kompatibilní s [i3]. Přečtěte si
 [FAQ (anglicky)][FAQ]. Připojte se na [IRC kanál (anglicky)][IRC channel]
 \(#sway na irc.libera.chat).
 
-## Podpisy vydání
-
-Vydané verze jsou podepsány klíčem [E88F5E48] a publikovány
-[na GitHubu][GitHub releases].
-
 ## Instalace
-
-### Z balíků
-
-Sway je dostupný v mnoha distribucích. Zkuste v té vaší nainstalovat balík "sway".
 
 ### Kompilace ze zdrojových kódů
 
@@ -84,9 +77,9 @@ Spusťte `sway` z TTY nebo ze správce displeje.
 [Wayland]: http://wayland.freedesktop.org/
 [FAQ]: https://github.com/swaywm/sway/wiki
 [IRC channel]: https://web.libera.chat/gamja/?channels=#sway
-[E88F5E48]: https://keys.openpgp.org/search?q=34FF9526CFEF0E97A340E2E40FDE7BE0E88F5E48
-[GitHub releases]: https://github.com/swaywm/sway/releases
 [Development setup]: https://github.com/swaywm/sway/wiki/Development-Setup
 [wlroots]: https://gitlab.freedesktop.org/wlroots/wlroots
 [swaybg]: https://github.com/swaywm/swaybg/
 [scdoc]: https://git.sr.ht/~sircmpwn/scdoc
+
+[sway]: https://github.com/swaywm/sway

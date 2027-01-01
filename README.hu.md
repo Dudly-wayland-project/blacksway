@@ -1,20 +1,10 @@
-# sway
+# blacksway
 
-A Sway egy [i3]-kompatibilis [Wayland]-kompozitor. Olvasd el a [Gyarkan Ismételt Kérdéseket][FAQ]. Csatlakozz az [IRC-csatornához][IRC channel] \(`#sway` az `irc.libera.chat`-en).
+> **Megjegyzés:** a blacksway a [sway] független forkja, és nem a sway projekt irányítása alatt áll, illetve nem áll kapcsolatban vele.
 
-## Csomagaláírások
-
-A kiadott csomagok az [E88F5E48] kulccsal vannak aláírva, és [GitHubon][GitHub releases] publikálva.
+A blacksway egy [i3]-kompatibilis [Wayland]-kompozitor. Olvasd el a [Gyarkan Ismételt Kérdéseket][FAQ]. Csatlakozz az [IRC-csatornához][IRC channel] \(`#sway` az `irc.libera.chat`-en).
 
 ## Telepítés
-
-### Csomagból
-
-A Sway sok disztribúció csomagkezelőjéből elérhető, próbáld meg a "sway"
-csomagot telepíteni az általad használt eszközzel.
-
-Ha szeretnél csomagot készíteni a saját disztribúciódhoz, ugorj be az IRC-
-csatornára, vagy küldj levelet a sir@cmpwn.com címre tanácsokért.
 
 ### Fordítás forráskódból
 
@@ -63,8 +53,8 @@ gdm-ről ismeretes, hogy egész jól működik.)
 [Wayland]: http://wayland.freedesktop.org/
 [FAQ]: https://github.com/swaywm/sway/wiki
 [IRC channel]: https://web.libera.chat/gamja/?channels=#sway
-[E88F5E48]: https://keys.openpgp.org/search?q=34FF9526CFEF0E97A340E2E40FDE7BE0E88F5E48
-[GitHub releases]: https://github.com/swaywm/sway/releases
 [Development setup]: https://github.com/swaywm/sway/wiki/Development-Setup
 [wlroots]: https://gitlab.freedesktop.org/wlroots/wlroots
 [scdoc]: https://git.sr.ht/~sircmpwn/scdoc
+
+[sway]: https://github.com/swaywm/sway

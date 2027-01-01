@@ -1,24 +1,12 @@
-# sway
+# blacksway
 
-sway jest kompozytorem [Wayland](http://wayland.freedesktop.org/) kompatybilnym z [i3](https://i3wm.org/).
+> **Uwaga:** blacksway jest niezależnym forkiem [sway] i nie jest kontrolowany przez projekt sway ani z nim powiązany.
+
+blacksway jest kompozytorem [Wayland](http://wayland.freedesktop.org/) kompatybilnym z [i3](https://i3wm.org/).
 Przeczytaj [FAQ](https://github.com/swaywm/sway/wiki). Dołącz do [kanału IRC](https://web.libera.chat/gamja/?channels=#sway)
 (#sway na irc.libera.chat).
 
-## Podpisy cyfrowe wydań
-
-Wydania są podpisywane przy pomocy klucza [E88F5E48](https://keys.openpgp.org/search?q=34FF9526CFEF0E97A340E2E40FDE7BE0E88F5E48)
-i publikowane [na GitHubie](https://github.com/swaywm/sway/releases).
-
 ## Instalacja
-
-### Z pakietów
-
-Sway jest dostępny w wielu dystybucjach. Spróbuj zainstalować pakiet "sway" w swoim
-menedżerze pakietów. Jeśli nie jest dostępny, sprawdź [tę stronę wiki](https://github.com/swaywm/sway/wiki/Unsupported-packages)
-aby uzyskać informacje dotyczące instalacji w swojej dystrybucji.
-
-Jeśli chciałbyś stworzyć pakiet sway dla swojej dystrybucji, odwiedź kanał IRC lub wyślij email na
-adres sir@cmpwn.com w celu uzyskania wskazówek.
 
 ### Kompilacja ze Źródła
 
@@ -54,3 +42,5 @@ Wykonaj polecenie `man 5 sway` aby uzyskać informacje dotyczące konfiguracji.
 ## Uruchamianie
 
 Wykonaj polecenie `sway` z poziomu TTY lub menedżera wyświetlania.
+
+[sway]: https://github.com/swaywm/sway

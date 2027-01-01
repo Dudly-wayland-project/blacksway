@@ -1,18 +1,11 @@
-# Sway
+# blacksway
 
-Sway er en [i3]-kompatibel [Wayland]-compositor. Les [Ofte stilte spørsmål].
+> **Merk:** blacksway er en uavhengig fork av [sway] og kontrolleres ikke av sway-prosjektet eller er tilknyttet det.
+
+blacksway er en [i3]-kompatibel [Wayland]-compositor. Les [Ofte stilte spørsmål].
 Delta på [IRC-kanalen][IRC-kanal] \(#sway på irc.libera.chat).
 
-## Signaturer
-
-Utgivelser er signert med [E88F5E48] og publisert [på GitHub][GitHub releases].
-
 ## Installasjon
-
-### Fra systempakker
-
-Sway er tilgjengelig i mange distribusjoner. Prøv å installere pakken "sway"
-fra din distro sine repoer.
 
 ### Kompilering fra kildekode
 
@@ -57,9 +50,9 @@ Kjør `sway` fra en TTY eller fra en display manager.
 [Wayland]: http://wayland.freedesktop.org/
 [Ofte stilte spørsmål]: https://github.com/swaywm/sway/wiki
 [IRC-kanal]: https://web.libera.chat/gamja/?channels=#sway
-[E88F5E48]: https://keys.openpgp.org/search?q=34FF9526CFEF0E97A340E2E40FDE7BE0E88F5E48
-[GitHub releases]: https://github.com/swaywm/sway/releases
 [Oppsetting for utvikling]: https://github.com/swaywm/sway/wiki/Development-Setup
 [wlroots]: https://gitlab.freedesktop.org/wlroots/wlroots
 [swaybg]: https://github.com/swaywm/swaybg/
 [scdoc]: https://git.sr.ht/~sircmpwn/scdoc
+
+[sway]: https://github.com/swaywm/sway

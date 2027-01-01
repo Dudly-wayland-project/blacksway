@@ -1,21 +1,11 @@
-# Sway
+# blacksway
 
-Το sway ένα [i3]-συμβατό [Wayland] compositor. Διαβάστε το [FAQ]. Μπείτε στο
+> **Σημείωση:** Το blacksway είναι ένα ανεξάρτητο fork του [sway] και δεν ελέγχεται από το έργο sway ούτε συνδέεται με αυτό.
+
+Το blacksway ένα [i3]-συμβατό [Wayland] compositor. Διαβάστε το [FAQ]. Μπείτε στο
 [IRC channel] \(#sway on irc.libera.chat).
 
-## Υπογραφές δημοσιεύσεων
-
-Οι εκδόσεις είναι υπογεραμμένες με [E88F5E48] και δημοσιευμένες [στο GitHub][GitHub releases].
-
 ## Εγκατάσταση
-
-### Από πακέτα
-
-Το Sway είναι διαθέσιμο σε πολλά distributions. Δοκιμάστε εγκαταστώντας το "sway" package για
-το δικό σας.
-
-Εάν ενδιαφέρεστε για packaging του sway για το distribution σας, να πάτε στο IRC
-channel ή στείλτε ένα email στο sir@cmpwn.com για συμβουλές.
 
 ### Compiling από πηγή
 
@@ -60,8 +50,8 @@ _\*Compile-time dep_
 [Wayland]: http://wayland.freedesktop.org/
 [FAQ]: https://github.com/swaywm/sway/wiki
 [IRC channel]: https://web.libera.chat/gamja/?channels=#sway
-[E88F5E48]: https://keys.openpgp.org/search?q=34FF9526CFEF0E97A340E2E40FDE7BE0E88F5E48
-[GitHub releases]: https://github.com/swaywm/sway/releases
 [Development setup]: https://github.com/swaywm/sway/wiki/Development-Setup
 [wlroots]: https://gitlab.freedesktop.org/wlroots/wlroots
 [scdoc]: https://git.sr.ht/~sircmpwn/scdoc
+
+[sway]: https://github.com/swaywm/sway

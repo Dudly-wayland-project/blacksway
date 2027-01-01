@@ -1,6 +1,8 @@
-# sway
+# blacksway
 
-Swayは[i3](https://i3wm.org/)互換な[Wayland](http://wayland.freedesktop.org/)コンポジタです。
+> **注記:** blacksway は [sway] の独立した fork であり、sway プロジェクトによって管理されておらず、提携関係もありません。
+
+blackswayは[i3](https://i3wm.org/)互換な[Wayland](http://wayland.freedesktop.org/)コンポジタです。
 [FAQ](https://github.com/swaywm/sway/wiki)も合わせてご覧ください。
 [IRC チャンネル](https://web.libera.chat/gamja/?channels=#sway) (irc.libera.chatの#sway)もあります。
 
@@ -10,17 +12,7 @@ Swayは[i3](https://i3wm.org/)互換な[Wayland](http://wayland.freedesktop.org/
 
 SirCmpwnは、日本語でのサポートをIRCとGitHubで行います。タイムゾーンはUTC-4です。
 
-## リリースの署名
-
-Swayのリリースは[E88F5E48](https://keys.openpgp.org/search?q=34FF9526CFEF0E97A340E2E40FDE7BE0E88F5E48)で署名され、[GitHub](https://github.com/swaywm/sway/releases)で公開されています。
-
 ## インストール
-
-### パッケージから
-
-Swayは沢山のディストリビューションで提供されています。"sway"パッケージのインストールを試してください。パッケージが存在しない場合は、[このページ](https://github.com/swaywm/sway/wiki/Unsupported-packages)で、あなたのディストリビューションでのインストールに関する情報を調べてください。
-
-あなたのディストリビューションにSwayのパッケージを提供したい場合は、SwayのIRCチャンネルを訪れるか、sir@cmpwn.comにメールを送り、相談してください。
 
 ### ソースコードからコンパイル
 
@@ -53,3 +45,5 @@ _\*コンパイル時の依存_
 ## 実行
 
 `sway`をTTYまたはディスプレイマネージャから実行してください。
+
+[sway]: https://github.com/swaywm/sway

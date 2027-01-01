@@ -1,6 +1,8 @@
-# sway
+# blacksway
 
-sway 
+> **ملاحظة:** blacksway هو fork مستقل من [sway] ولا يخضع لسيطرة مشروع sway ولا يرتبط به.
+
+blacksway
 
 هو مدير للمجموعات المركبة لـ[Wayland] متوافق مع [i3] -
 
@@ -8,15 +10,8 @@ sway
 
  انضم الى [قناة IRC](https://web.libera.chat/gamja/?channels=#sway)
 
-
-## تواقيع الإصدار
- تٌوقع الإصدارات بـواسطة [E88F5E48] و تُنشر على [GitHub](https://github.com/swaywm/sway/releases)
-
 ## التثبيت
 
-### بإستخدام الحزم
-
-يتوفر Sway للعديد من التوزيعات، حاول تثبيت حزمة "sway" لتوزيعتك
 ### التجميع من المصدر
 إطلع على [صفحة الويكي هذه](https://github.com/swaywm/sway/wiki/Development-Setup) إذا أردت بناء الـHEAD من sway و wlroots لأغراض الفحص والتطوير 
 
@@ -46,7 +41,6 @@ _\* Compile-time dep_
 إذا كنت بالفعل تستخدم i3، فعليك نسخ إعدادات i3 لديك إلى  `~/.config/sway/config` وسوف تعمل تلقائياً.
 
 و إلا عليك نسخ ملف الإعدادات النموذج إلى `config/sway/config` الموجود عادةً في `/etc/sway/config.` 
-
 
 ## التشغيل
 
@@ -84,8 +78,8 @@ _\* Compile-time dep_
 [Wayland]: http://wayland.freedesktop.org/
 [FAQ]: https://github.com/swaywm/sway/wiki
 [IRC channel]: https://web.libera.chat/gamja/?channels=#sway
-[E88F5E48]: https://keys.openpgp.org/search?q=34FF9526CFEF0E97A340E2E40FDE7BE0E88F5E48
-[GitHub releases]: https://github.com/swaywm/sway/releases
 [Development setup]: https://github.com/swaywm/sway/wiki/Development-Setup
 [wlroots]: https://gitlab.freedesktop.org/wlroots/wlroots
 [scdoc]: https://git.sr.ht/~sircmpwn/scdoc
+
+[sway]: https://github.com/swaywm/sway

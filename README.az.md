@@ -1,18 +1,11 @@
-# sway
+# blacksway
 
-sway [i3]-ə uyğun [Wayland] kompozitorudur. [Tez-tez verilən sualları] oxuyun. 
+> **Qeyd:** blacksway [sway]-ın müstəqil forkudur və sway layihəsi tərəfindən idarə olunmur və ya onunla əlaqəli deyil.
+
+blacksway [i3]-ə uyğun [Wayland] kompozitorudur. [Tez-tez verilən sualları] oxuyun.
 [IRC kanalına] qoşulun ("irc.libera.chat"-da #sway).
 
-## Buraxılış İmzaları
-
-Buraxılışlar [E88F5E48] ilə imzalanıb və [GitHub-da][GitHub releases] dərc edilib.
-
 ## Quraşdırma
-
-### Paketlərdən
-
-Sway bir çox distributivdə mövcuddur. Öz distributiviniz üçün 
-"sway" paketini quraşdırmağa çalışın.
 
 ### Mənbə kodundan kompilyasiya
 
@@ -58,9 +51,9 @@ dəstəklənmir (gdm-in kifayət qədər yaxşı işlədiyi məlumdur).
 [Wayland]: http://wayland.freedesktop.org/
 [Tez-tez verilən sualları]: https://github.com/swaywm/sway/wiki
 [IRC kanalına]: https://web.libera.chat/gamja/?channels=#sway
-[E88F5E48]: https://keys.openpgp.org/search?q=34FF9526CFEF0E97A340E2E40FDE7BE0E88F5E48
-[GitHub releases]: https://github.com/swaywm/sway/releases
 [Development setup]: https://github.com/swaywm/sway/wiki/Development-Setup
 [wlroots]: https://gitlab.freedesktop.org/wlroots/wlroots
 [swaybg]: https://github.com/swaywm/swaybg/
 [scdoc]: https://git.sr.ht/~sircmpwn/scdoc
+
+[sway]: https://github.com/swaywm/sway

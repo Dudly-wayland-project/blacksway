@@ -1,21 +1,11 @@
-# sway
+# blacksway
 
-sway este un compositor pentru [Wayland](http://wayland.freedesktop.org/) compatibil cu [i3](https://i3wm.org/).
+> **Notă:** blacksway este un fork independent al [sway] și nu este controlat de proiectul sway și nici afiliat cu acesta.
+
+blacksway este un compositor pentru [Wayland](http://wayland.freedesktop.org/) compatibil cu [i3](https://i3wm.org/).
 Citiți [FAQ](https://github.com/swaywm/sway/wiki)-ul. Connectați-vă la canalul nostru [IRC](https://web.libera.chat/gamja/?channels=#sway) (#sway pe irc.libera.chat).
 
-## Semnarea digitală
-
-Noile versiuni sunt semnate cu [E88F5E48](https://keys.openpgp.org/search?q=34FF9526CFEF0E97A340E2E40FDE7BE0E88F5E48)
-și postate [pe GitHub](https://github.com/swaywm/sway/releases).
-
 ## Instalare
-
-### Din pachete (packages) 
-
-sway este disponibil în multe distribuții. Încercați să instalați pachetul "sway" pe distribuția voastră. Dacă nu este disponibil, uitați-vă în [această pagină wiki](https://github.com/swaywm/sway/wiki/Unsupported-packages)
-pentru informații a cum puteți să instalați pentru distribuția voastră.
-
-Dacă sunteți interesați in a crea pachete pentru distribuția voastră, informați-ne prin IRC sau contactați prin email pe sir@cmpwn.com pentru ajutor.
 
 ### Compilare din sursă
 
@@ -51,3 +41,5 @@ Folosiți comanda `man 5 sway` pentru informații despre configurare.
 ## Lansare
 
 Folosiți comanda `sway` într-un TTY. Managerii de display nu sunt suportați de către Sway, dar unii pot functiona (se știe că gdm functioneazâ destul de bine).
+
+[sway]: https://github.com/swaywm/sway

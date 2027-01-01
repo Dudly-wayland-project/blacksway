@@ -1,6 +1,8 @@
-# sway
+# blacksway
 
-Sway est un compositeur [Wayland] compatible avec [i3]. Lisez la
+> **Note :** blacksway est un fork indépendant de [sway], non contrôlé par le projet sway et sans affiliation avec celui-ci.
+
+blacksway est un compositeur [Wayland] compatible avec [i3]. Lisez la
 [FAQ]. Rejoignez le [canal IRC] (#sway sur irc.libera.chat).
 
 ## Aide en français
@@ -8,21 +10,7 @@ Sway est un compositeur [Wayland] compatible avec [i3]. Lisez la
 [abdelq] fournit du support en français sur IRC et Github, dans le fuseau
 horaire UTC-4 (EST).
 
-## Signatures de nouvelles versions
-
-Les nouvelles versions sont signées avec [E88F5E48] et publiées
-[sur GitHub][versions GitHub].
-
 ## Installation
-
-### À partir de paquets
-
-Sway est disponible sur beaucoup de distributions. Essayez d'installer le
-paquet "sway" pour la vôtre.
-
-Si vous êtes intéressé à maintenir Sway pour votre distribution, passez sur le
-canal IRC ou envoyez un e-mail à sir@cmpwn.com (en anglais seulement) pour des
-conseils.
 
 ### Compilation depuis les sources
 
@@ -68,8 +56,9 @@ Exécutez `sway` à partir d'un TTY ou d'un gestionnaires d'affichage.
 [FAQ]: https://github.com/swaywm/sway/wiki
 [canal IRC]: https://web.libera.chat/gamja/?channels=#sway
 [abdelq]: https://github.com/abdelq
-[E88F5E48]: https://keys.openpgp.org/search?q=34FF9526CFEF0E97A340E2E40FDE7BE0E88F5E48
 [versions GitHub]: https://github.com/swaywm/sway/releases
 [Configuration de développement]: https://github.com/swaywm/sway/wiki/Development-Setup
 [wlroots]: https://gitlab.freedesktop.org/wlroots/wlroots
 [scdoc]: https://git.sr.ht/~sircmpwn/scdoc
+
+[sway]: https://github.com/swaywm/sway

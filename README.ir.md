@@ -1,23 +1,15 @@
-# sway
+# blacksway
 
-&rlm;sway یک کامپوزیتور الهام گرفته از [i3](https://i3wm.org/) بر روی [Wayland](http://wayland.freedesktop.org/) است. [سوال‌های متداول](https://github.com/swaywm/sway/wiki) را بخوانید. در [کانال
+> **توجه:** blacksway یک fork مستقل از [sway] است و توسط پروژه sway کنترل نمی‌شود و وابسته به آن نیست.
+
+&rlm;blacksway یک کامپوزیتور الهام گرفته از [i3](https://i3wm.org/) بر روی [Wayland](http://wayland.freedesktop.org/) است. [سوال‌های متداول](https://github.com/swaywm/sway/wiki) را بخوانید. در [کانال
 IRC](http://web.libera.chat/gamja/?channels=sway&uio=d4) عضو شوید (&lrm;#sway&rlm; در
 irc.libera.chat).
 
 برای حمایت از تیم توسعه sway به [صفحه
 Patreon با نام کاربری SirCmpwn](https://patreon.com/sircmpwn) مراجعه کنید.
 
-## امضای نسخه‌ها
-
-امضای نسخه‌ها با [B22DA89A](http://pgp.mit.edu/pks/lookup?op=vindex&search=0x52CB6609B22DA89A) در [GitHub](https://github.com/swaywm/sway/releases) منتشر می‌شود.
-
 ## شیوه نصب
-
-### از بسته‌های رسمی
-
-&rlm;sway در بسته‌های رسمی توزیع‌های مختلف وجود دارد. بسته «sway» را نصب کنید. در صورتی که بسته رسمی وجود نداشت، برای آگاهی بیشتر درباره نصب روی توزیعتان به این [صفحه راهنما](https://github.com/swaywm/sway/wiki/Unsupported-packages) مراجعه کنید.
-
-اگر به ایجاد بسته sway برای توزیعتان علاقه‌مند هستید، از کانال IRC استفاده کنید یا به sir@cmpwn.com ایمیل بزنید.
 
 ### کامپایل کردن کد
 
@@ -52,3 +44,5 @@ _\*نیازمندی‌های زمان کامپایل برنامه_
 ## اجرا
 
 در محیط TTY کافیست `sway` را اجرا کنید. ممکن است ابزارهای مدیریت نمایشگری نیز برای این کار وجود داشته باشند اما از طرف sway پشتیبانی نمی‌شوند (gdm عملکرد خوبی در این زمینه دارد).
+
+[sway]: https://github.com/swaywm/sway

@@ -1,20 +1,11 @@
-# sway
+# blacksway
 
+> **Not:** blacksway, [sway]'in bağımsız bir fork'udur; sway projesi tarafından kontrol edilmez ve onunla ilişkili değildir.
 
-Sway, [i3]-uyumlu bir [Wayland] dizgicisidir. [SSS][FAQ]'yi okuyun. 
+blacksway, [i3]-uyumlu bir [Wayland] dizgicisidir. [SSS][FAQ]'yi okuyun.
 [IRC kanalı][IRC channel]na katılın \(irc.libera.chat'te #sway (İngilizce)).
 
-## Sürüm imzaları
-
-Sürümler [E88F5E48] ile imzalandı ve [GitHub][GitHub releases]'da yayınlandı.
-
 ## Kurulum
-
-### Paketler ile
-
-Sway birçok dağıtımda mevcuttur. Sizinki için "sway" paketini yüklemeyi deneyin.
-
-Dağıtımınız için sway'i paketlemekle ilgileniyorsanız, IRC kanalına uğrayın veya tavsiye için sir@cmpwn.com adresine bir e-posta gönderin.
 
 ### Kaynak koddan derleme
 
@@ -55,8 +46,8 @@ TTY'den `sway` çalıştırın. Bazı  görüntü yöneticileriyle(display manag
 [Wayland]: http://wayland.freedesktop.org/
 [FAQ]: https://github.com/swaywm/sway/wiki
 [IRC channel]: https://web.libera.chat/gamja/?channels=#sway
-[E88F5E48]: https://keys.openpgp.org/search?q=34FF9526CFEF0E97A340E2E40FDE7BE0E88F5E48
-[GitHub releases]: https://github.com/swaywm/sway/releases
 [Development setup]: https://github.com/swaywm/sway/wiki/Development-Setup
 [wlroots]: https://gitlab.freedesktop.org/wlroots/wlroots
 [scdoc]: https://git.sr.ht/~sircmpwn/scdoc
+
+[sway]: https://github.com/swaywm/sway

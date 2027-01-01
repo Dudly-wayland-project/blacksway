@@ -1,22 +1,13 @@
-# sway
+# blacksway
 
-sway - это [i3]-совместимый композитор [Wayland].
+> **Примечание:** blacksway — независимый форк [sway], не контролируемый проектом sway и не связанный с ним.
+
+blacksway - это [i3]-совместимый композитор [Wayland].
 Больше информации в [FAQ]. Присоединяйтесь к
 [IRC-каналу][IRC channel] (#sway на
 irc.libera.chat).
 
-## Подписи релизов
-
-Релизы подписываются ключом [E88F5E48] и публикуются [на GitHub][GitHub releases].
-
 ## Установка
-
-### Из репозиториев
-
-Sway доступен во многих дистрибутивах. Попробуйте установить пакет "sway".
-
-Если вас интересует создание пакета sway для вашего дистрибутива, зайдите на [IRC-канал][IRC channel]
-или отправьте письмо на sir@cmpwn.com за советом.
 
 ### Сборка из исходников
 
@@ -60,8 +51,8 @@ _\*Зависимости для сборки_
 [Wayland]: http://wayland.freedesktop.org/
 [FAQ]: https://github.com/swaywm/sway/wiki
 [IRC channel]: https://web.libera.chat/gamja/?channels=#sway
-[E88F5E48]: https://keys.openpgp.org/search?q=34FF9526CFEF0E97A340E2E40FDE7BE0E88F5E48
-[GitHub releases]: https://github.com/swaywm/sway/releases
 [Development setup]: https://github.com/swaywm/sway/wiki/Development-Setup
 [wlroots]: https://gitlab.freedesktop.org/wlroots/wlroots
 [scdoc]: https://git.sr.ht/~sircmpwn/scdoc
+
+[sway]: https://github.com/swaywm/sway
