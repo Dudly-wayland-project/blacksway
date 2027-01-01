@@ -146,6 +146,13 @@ struct sway_container {
 	// Unused for non-scratchpad windows.
 	struct wlr_box transform;
 
+	// Tiling slot restored when a floating window is tiled again.
+	bool has_saved_tiling_slot;
+	int saved_tiling_index;
+	double saved_scrolling_extent;
+	double saved_width_fraction;
+	double saved_height_fraction;
+
 	float alpha;
 	int corner_radius;
 	bool blur_enabled;

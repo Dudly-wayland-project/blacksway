@@ -258,6 +258,8 @@ struct blacksway_scene_blur {
 	struct blacksway_scene_node node;
 	int width, height;
 
+	struct blacksway_scene_animation animation;
+
 	struct fx_corner_radii corners;
 	struct clipped_region clipped_region;
 
@@ -820,6 +822,8 @@ void blacksway_scene_blur_set_strength(struct blacksway_scene_blur *blur, float 
  * draws it, instead of taken from the optimized blur.
  */
 void blacksway_scene_blur_set_effects(struct blacksway_scene_blur *blur, float noise, float saturation);
+void blacksway_scene_blur_set_animation(struct blacksway_scene_blur *blur,
+		const struct blacksway_scene_animation *animation);
 
 /**
  * Sets the region where to clip the blur.

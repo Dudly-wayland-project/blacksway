@@ -1,12 +1,16 @@
 #include <limits.h>
+#include <math.h>
+#include <wayland-server-core.h>
 #include <wlr/types/wlr_cursor.h>
 #include <wlr/util/edges.h>
 #include "sway/desktop/transaction.h"
 #include "sway/input/cursor.h"
 #include "sway/input/seat.h"
 #include "sway/ipc-server.h"
+#include "sway/server.h"
 #include "sway/output.h"
 #include "sway/tree/arrange.h"
+#include "sway/tree/layout.h"
 #include "sway/tree/node.h"
 #include "sway/tree/view.h"
 #include "sway/tree/workspace.h"
@@ -27,10 +31,18 @@ struct seatop_move_tiling_event {
 	bool split_target;
 	bool insert_after_target;
 	struct blacksway_scene_rect *indicator_rect;
+	struct sway_seat *seat;
+	struct wl_event_source *scroll_timer;
+	int scroll_dir;
 };
 
 static void handle_end(struct sway_seat *seat) {
 	struct seatop_move_tiling_event *e = seat->seatop_data;
+	if (e->scroll_timer) {
+		wl_event_source_remove(e->scroll_timer);
+		e->scroll_timer = NULL;
+	}
+	e->scroll_dir = 0;
 	blacksway_scene_node_destroy(&e->indicator_rect->node);
 	e->indicator_rect = NULL;
 }
@@ -157,9 +169,224 @@ static void update_indicator(struct seatop_move_tiling_event *e, struct wlr_box 
 	blacksway_scene_rect_set_size(e->indicator_rect, box->width, box->height);
 }
 
+static struct sway_container *top_tiling_tile(
+		struct sway_container *con) {
+	while (con && con->pending.parent) {
+		con = con->pending.parent;
+	}
+	return con;
+}
+
+static void hide_indicator(struct seatop_move_tiling_event *e) {
+	blacksway_scene_rect_set_size(e->indicator_rect, 0, 0);
+}
+
+static void handle_motion_master(struct sway_seat *seat,
+		struct seatop_move_tiling_event *e) {
+	struct sway_workspace *ws = e->con->pending.workspace;
+	if (!ws) {
+		return;
+	}
+	double cx = seat->cursor->cursor->x;
+	double cy = seat->cursor->cursor->y;
+	e->target_node = NULL;
+	e->target_edge = WLR_EDGE_NONE;
+	e->split_target = false;
+	struct sway_container *source = top_tiling_tile(e->con);
+	struct sway_container *target = NULL;
+	for (int i = 0; i < ws->tiling->length; ++i) {
+		struct sway_container *child = ws->tiling->items[i];
+		if (cx >= child->pending.x &&
+				cx < child->pending.x + child->pending.width &&
+				cy >= child->pending.y &&
+				cy < child->pending.y + child->pending.height) {
+			target = child;
+			break;
+		}
+	}
+	if (target) {
+		if (target == source) {
+			hide_indicator(e);
+			return;
+		}
+		bool after = cy > target->pending.y + target->pending.height / 2.0;
+		e->target_node = &target->node;
+		e->target_edge = after ? WLR_EDGE_BOTTOM : WLR_EDGE_TOP;
+		struct wlr_box indicator = {
+			.x = (int)target->pending.x,
+			.y = (int)(after ?
+				target->pending.y + target->pending.height - 3 :
+				target->pending.y),
+			.width = (int)target->pending.width,
+			.height = 3,
+		};
+		update_indicator(e, &indicator);
+		return;
+	}
+	if (cx >= ws->x && cx < ws->x + ws->width &&
+			cy >= ws->y && cy < ws->y + ws->height) {
+		e->target_node = &ws->node;
+		e->target_edge = WLR_EDGE_BOTTOM;
+		struct wlr_box indicator = {
+			.x = ws->x,
+			.y = ws->y + ws->height - 3,
+			.width = ws->width,
+			.height = 3,
+		};
+		update_indicator(e, &indicator);
+		return;
+	}
+	hide_indicator(e);
+}
+
+static void handle_motion_postthreshold(struct sway_seat *seat);
+static int handle_scrolling_edge_scroll(void *data);
+
+static void update_scrolling_timer(struct seatop_move_tiling_event *e,
+		struct sway_workspace *ws, double pos) {
+	bool vertical = ws->layout_state.scrolling_axis ==
+		SWAY_SCROLLING_VERTICAL;
+	double origin = vertical ? ws->y : ws->x;
+	double extent = vertical ? ws->height : ws->width;
+	int direction = 0;
+	if (pos >= origin && pos < origin + extent) {
+		if (pos < origin + 40) {
+			direction = -1;
+		} else if (pos > origin + extent - 40) {
+			direction = 1;
+		}
+	}
+	if (direction != e->scroll_dir) {
+		e->scroll_dir = direction;
+		if (direction && !e->scroll_timer) {
+			e->scroll_timer = wl_event_loop_add_timer(
+				server.wl_event_loop, handle_scrolling_edge_scroll, e);
+		}
+		if (e->scroll_timer) {
+			wl_event_source_timer_update(e->scroll_timer,
+				direction ? 30 : 0);
+		}
+	}
+}
+
+static void handle_motion_scrolling(struct sway_seat *seat,
+		struct seatop_move_tiling_event *e) {
+	struct sway_workspace *ws = e->con->pending.workspace;
+	if (!ws) {
+		return;
+	}
+	bool vertical = ws->layout_state.scrolling_axis ==
+		SWAY_SCROLLING_VERTICAL;
+	double cx = seat->cursor->cursor->x;
+	double cy = seat->cursor->cursor->y;
+	e->target_node = NULL;
+	e->target_edge = WLR_EDGE_NONE;
+	e->split_target = false;
+	struct sway_container *source = top_tiling_tile(e->con);
+	struct sway_container *target = NULL;
+	for (int i = 0; i < ws->tiling->length; ++i) {
+		struct sway_container *child = ws->tiling->items[i];
+		if (cx >= child->pending.x &&
+				cx < child->pending.x + child->pending.width &&
+				cy >= child->pending.y &&
+				cy < child->pending.y + child->pending.height) {
+			target = child;
+			break;
+		}
+	}
+	if (target) {
+		if (target == source) {
+			hide_indicator(e);
+		} else {
+			double band = fmin(30.0, (vertical ?
+				target->pending.height : target->pending.width) * 0.25);
+			enum wlr_edges edge;
+			if (!vertical) {
+				if (cx < target->pending.x + band) {
+					edge = WLR_EDGE_LEFT;
+				} else if (cx > target->pending.x +
+						target->pending.width - band) {
+					edge = WLR_EDGE_RIGHT;
+				} else {
+					edge = cy < target->pending.y +
+						target->pending.height / 2.0 ?
+						WLR_EDGE_TOP : WLR_EDGE_BOTTOM;
+				}
+			} else {
+				if (cy < target->pending.y + band) {
+					edge = WLR_EDGE_TOP;
+				} else if (cy > target->pending.y +
+						target->pending.height - band) {
+					edge = WLR_EDGE_BOTTOM;
+				} else {
+					edge = cx < target->pending.x +
+						target->pending.width / 2.0 ?
+						WLR_EDGE_LEFT : WLR_EDGE_RIGHT;
+				}
+			}
+			e->target_node = &target->node;
+			e->target_edge = edge;
+			struct wlr_box indicator;
+			if (edge == WLR_EDGE_LEFT || edge == WLR_EDGE_RIGHT) {
+				indicator = (struct wlr_box) {
+					.x = (int)(edge == WLR_EDGE_LEFT ?
+						target->pending.x :
+						target->pending.x +
+							target->pending.width - 4),
+					.y = (int)target->pending.y,
+					.width = 4,
+					.height = (int)target->pending.height,
+				};
+			} else {
+				indicator = (struct wlr_box) {
+					.x = (int)target->pending.x,
+					.y = (int)(edge == WLR_EDGE_TOP ?
+						target->pending.y :
+						target->pending.y +
+							target->pending.height - 4),
+					.width = (int)target->pending.width,
+					.height = 4,
+				};
+			}
+			update_indicator(e, &indicator);
+		}
+	} else if (cx >= ws->x && cx < ws->x + ws->width &&
+			cy >= ws->y && cy < ws->y + ws->height) {
+		e->target_node = &ws->node;
+		e->target_edge = vertical ?
+			WLR_EDGE_BOTTOM : WLR_EDGE_RIGHT;
+		struct wlr_box indicator = vertical ?
+			(struct wlr_box) {
+				.x = ws->x,
+				.y = ws->y + ws->height - 4,
+				.width = ws->width,
+				.height = 4,
+			} :
+			(struct wlr_box) {
+				.x = ws->x + ws->width - 4,
+				.y = ws->y,
+				.width = 4,
+				.height = ws->height,
+			};
+		update_indicator(e, &indicator);
+	} else {
+		hide_indicator(e);
+	}
+	update_scrolling_timer(e, ws, vertical ? cy : cx);
+}
+
 static void handle_motion_postthreshold(struct sway_seat *seat) {
 	struct seatop_move_tiling_event *e = seat->seatop_data;
 	e->split_target = false;
+	struct sway_workspace *layout_ws = e->con->pending.workspace;
+	if (layout_ws && layout_ws->layout_state.mode == SWAY_LAYOUT_MASTER) {
+		handle_motion_master(seat, e);
+		return;
+	}
+	if (layout_ws && layout_ws->layout_state.mode == SWAY_LAYOUT_SCROLLING) {
+		handle_motion_scrolling(seat, e);
+		return;
+	}
 	struct wlr_surface *surface = NULL;
 	double sx, sy;
 	struct sway_cursor *cursor = seat->cursor;
@@ -307,6 +534,33 @@ static void handle_motion_postthreshold(struct sway_seat *seat) {
 	update_indicator(e, &drop_box);
 }
 
+static int handle_scrolling_edge_scroll(void *data) {
+	struct seatop_move_tiling_event *e = data;
+	if (!e->seat || !e->scroll_dir || !e->con) {
+		return 0;
+	}
+	struct sway_workspace *ws = e->con->pending.workspace;
+	if (!ws || ws->layout_state.mode != SWAY_LAYOUT_SCROLLING) {
+		e->scroll_dir = 0;
+		return 0;
+	}
+	if (!sway_layout_scrolling_scroll(ws, e->scroll_dir * 20)) {
+		e->scroll_dir = 0;
+		if (e->scroll_timer) {
+			wl_event_source_timer_update(e->scroll_timer, 0);
+		}
+		return 0;
+	}
+	if (e->threshold_reached) {
+		handle_motion_postthreshold(e->seat);
+	}
+	transaction_commit_dirty();
+	if (e->scroll_timer && e->scroll_dir) {
+		wl_event_source_timer_update(e->scroll_timer, 30);
+	}
+	return 0;
+}
+
 static void handle_pointer_motion(struct sway_seat *seat, uint32_t time_msec) {
 	struct seatop_move_tiling_event *e = seat->seatop_data;
 	if (e->threshold_reached) {
@@ -342,6 +596,33 @@ static void finalize_move(struct sway_seat *seat) {
 	int after = edge != WLR_EDGE_TOP && edge != WLR_EDGE_LEFT;
 	bool swap = edge == WLR_EDGE_NONE && target_node->type == N_CONTAINER &&
 		!e->split_target;
+
+	if (old_ws && old_ws == new_ws &&
+			old_ws->layout_state.mode == SWAY_LAYOUT_MASTER) {
+		struct sway_container *target = target_node->type == N_CONTAINER ?
+			target_node->sway_container : NULL;
+		bool moved = sway_layout_master_drop(old_ws, con, target,
+			edge == WLR_EDGE_BOTTOM);
+		if (moved) {
+			arrange_workspace(old_ws);
+			ipc_event_window(con, "move");
+		}
+		transaction_commit_dirty();
+		seatop_begin_default(seat);
+		return;
+	}
+	if (old_ws && old_ws == new_ws &&
+			old_ws->layout_state.mode == SWAY_LAYOUT_SCROLLING) {
+		struct sway_container *target = target_node->type == N_CONTAINER ?
+			target_node->sway_container : NULL;
+		if (sway_layout_scrolling_drop(old_ws, con, target, edge)) {
+			arrange_workspace(old_ws);
+			ipc_event_window(con, "move");
+		}
+		transaction_commit_dirty();
+		seatop_begin_default(seat);
+		return;
+	}
 
 	if (!swap) {
 		container_detach(con);
@@ -434,9 +715,14 @@ static void handle_unref(struct sway_seat *seat, struct sway_container *con) {
 	}
 }
 
+static void handle_rebase(struct sway_seat *seat, uint32_t time_msec) {
+	handle_pointer_motion(seat, time_msec);
+}
+
 static const struct sway_seatop_impl seatop_impl = {
 	.button = handle_button,
 	.pointer_motion = handle_pointer_motion,
+	.rebase = handle_rebase,
 	.tablet_tool_tip = handle_tablet_tool_tip,
 	.unref = handle_unref,
 	.end = handle_end,
@@ -466,6 +752,7 @@ void seatop_begin_move_tiling_threshold(struct sway_seat *seat,
 	}
 
 	e->con = con;
+	e->seat = seat;
 	e->ref_lx = seat->cursor->cursor->x;
 	e->ref_ly = seat->cursor->cursor->y;
 

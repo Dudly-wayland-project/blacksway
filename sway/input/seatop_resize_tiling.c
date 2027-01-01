@@ -6,7 +6,9 @@
 #include "sway/input/seat.h"
 #include "sway/tree/arrange.h"
 #include "sway/tree/container.h"
+#include "sway/tree/layout.h"
 #include "sway/tree/view.h"
+#include "sway/tree/workspace.h"
 
 struct seatop_resize_tiling_event {
 	struct sway_container *con;    // leaf container
@@ -110,9 +112,14 @@ static void handle_unref(struct sway_seat *seat, struct sway_container *con) {
 	}
 }
 
+static void handle_rebase(struct sway_seat *seat, uint32_t time_msec) {
+	handle_pointer_motion(seat, time_msec);
+}
+
 static const struct sway_seatop_impl seatop_impl = {
 	.button = handle_button,
 	.pointer_motion = handle_pointer_motion,
+	.rebase = handle_rebase,
 	.unref = handle_unref,
 };
 
@@ -131,9 +138,27 @@ void seatop_begin_resize_tiling(struct sway_seat *seat,
 	e->ref_lx = seat->cursor->cursor->x;
 	e->ref_ly = seat->cursor->cursor->y;
 
+	struct sway_workspace *workspace = e->con->pending.workspace;
+	enum sway_layout_mode layout_mode = workspace ?
+		workspace->layout_state.mode : SWAY_LAYOUT_CLASSIC;
+	bool scrolling_vertical = layout_mode == SWAY_LAYOUT_SCROLLING &&
+		workspace->layout_state.scrolling_axis == SWAY_SCROLLING_VERTICAL;
 	if (edge & (WLR_EDGE_LEFT | WLR_EDGE_RIGHT)) {
 		e->edge_x = edge & (WLR_EDGE_LEFT | WLR_EDGE_RIGHT);
-		e->h_con = container_find_resize_parent(e->con, e->edge_x);
+		if (layout_mode == SWAY_LAYOUT_MASTER &&
+				e->con->pending.parent == NULL) {
+			e->h_con = e->con;
+		} else if (layout_mode == SWAY_LAYOUT_SCROLLING &&
+				!scrolling_vertical) {
+			struct sway_container *column = e->con;
+			while (column->pending.parent) {
+				column = column->pending.parent;
+			}
+			e->h_con = column->pending.workspace == workspace ?
+				column : NULL;
+		} else {
+			e->h_con = container_find_resize_parent(e->con, e->edge_x);
+		}
 		e->h_sib = container_get_resize_sibling(e->h_con, e->edge_x);
 
 		if (e->h_con) {
@@ -144,7 +169,20 @@ void seatop_begin_resize_tiling(struct sway_seat *seat,
 	}
 	if (edge & (WLR_EDGE_TOP | WLR_EDGE_BOTTOM)) {
 		e->edge_y = edge & (WLR_EDGE_TOP | WLR_EDGE_BOTTOM);
-		e->v_con = container_find_resize_parent(e->con, e->edge_y);
+		if (layout_mode == SWAY_LAYOUT_MASTER &&
+				e->con->pending.parent == NULL) {
+			e->v_con = e->con;
+		} else if (layout_mode == SWAY_LAYOUT_SCROLLING &&
+				scrolling_vertical) {
+			struct sway_container *lane = e->con;
+			while (lane->pending.parent) {
+				lane = lane->pending.parent;
+			}
+			e->v_con = lane->pending.workspace == workspace ?
+				lane : NULL;
+		} else {
+			e->v_con = container_find_resize_parent(e->con, e->edge_y);
+		}
 		e->v_sib = container_get_resize_sibling(e->v_con, e->edge_y);
 
 		if (e->v_con) {

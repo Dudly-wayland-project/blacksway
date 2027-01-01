@@ -119,7 +119,10 @@ They are expected to be used with *bindsym* or at runtime through *swaymsg*(1).
 	Exit sway and end your Wayland session.
 
 *floating* enable|disable|toggle
-	Make focused window floating, non-floating, or the opposite of what it is now.
+	Make focused window floating, non-floating, or the opposite of what it is
+	now. When returning a floating window to tiled mode in master, dwindle, or
+	scrolling workspaces, its previous tiling slot and scrolling column extent
+	are restored.
 
 <criteria> *focus*
 	Moves focus to the container that matches the specified criteria.
@@ -234,9 +237,10 @@ set|plus|minus|toggle <amount>
 	classic workspace layout. _dwindle_ splits new windows along the focused
 	tile's longer edge. _master_ keeps master tiles in the first area and the
 	remaining tiles in the stack. _scrolling_ arranges top-level columns in a
-	horizontal strip; each column has a width extent and may contain stacked
-	rows. Classic split, tabbed and stacked containers remain available inside
-	the workspace.
+	horizontal strip (or lanes in a vertical strip with *scrolling_axis
+	vertical*); each column has an extent and may contain stacked windows or a
+	tab group. Classic split, tabbed and stacked containers remain available
+	inside the workspace.
 
 *layout* toggle [split|all]
 	Cycles the layout mode of the focused container though a preset list of
@@ -277,7 +281,20 @@ set|plus|minus|toggle <amount>
 	_<px>_ logical pixels, or by *scrolling_scroll_step* when omitted.
 
 *layout_scroll* column_center
-	Centers the focused scrolling column in the workspace viewport.
+	Centers the focused scrolling column or lane in the workspace viewport.
+
+*scrolling_axis* horizontal|vertical
+	Selects the scrolling strip orientation. _horizontal_ (default) arranges
+	columns left to right with vertical stacking inside each column. _vertical_
+	arranges lanes top to bottom with horizontal stacking inside each lane.
+
+*scrolling_column_layout* stacked|tabbed|toggle
+	Changes a multi-window scrolling column or lane between stacked rows and a
+	tab group. The focused window must belong to a column with at least two
+	windows.
+
+*scrolling_tab* next|prev
+	Focuses the next or previous tab in the focused tabbed scrolling column.
 
 *scrolling_scroll_step* <1..1000>
 	Sets the default number of logical pixels moved by *layout_scroll*. Default
@@ -1090,6 +1107,16 @@ refresh interval; set to _no_ if those symptoms occur. Applies on reload.
 	the _floating_mod_ will also allow the container to be dragged. _toggle_
 	should not be used in the config file.
 
+	Dragging inserts before or after the hovered tile in classic, dwindle, and
+	master layouts; in master it can move tiles between master and stack. In
+	scrolling layouts, dropping near the left or right edge of a column reorders
+	columns, while dropping on the center stacks the window at the top or bottom
+	of that column. Dragging near the left or right viewport edge auto-scrolls
+	the strip. The floating modifier and right button resizes tiled windows,
+	including master fractions/rows and scrolling column extents/rows. The
+	floating modifier and middle button pans a scrolling strip, and the floating
+	modifier with the wheel scrolls it.
+
 *tiling_drag_threshold* <threshold>
 	Sets the threshold that must be exceeded for a container to be dragged by
 	its titlebar. This has no effect if _floating_mod_ is used or if
@@ -1213,6 +1240,34 @@ refresh interval; set to _no_ if those symptoms occur. Applies on reload.
 	Default is _yes_. Popups remain in the compositor popup layer for input and
 	stacking, while their rendering follows the owning window capture when
 	enabled. Can also be used with *for_window* criteria.
+
+*window_rule* <criteria> <property> <value...>
+	Applies an initial window property before the window is first placed. Rules
+	are evaluated in configuration order; later matching rules override earlier
+	ones for the same property. Supported properties:
+
+	- *default_floating* yes|no: force the window to open floating or tiled,
+	  overriding client floating requests.
+	- *default_floating_size* <width> <height>: initial floating size in logical
+	  pixels.
+	- *default_floating_size_relative* <width> <height>: initial floating size as
+	  fractions (0..1] of the workspace area.
+	- *default_position* center|cursor: initial floating placement.
+	- *default_fullscreen* yes|no: open fullscreen or suppress a client map-time
+	  fullscreen request.
+	- *default_sticky* yes|no: mark an initially floating window sticky.
+	- *default_focused* yes|no: override whether the mapped window takes focus.
+	- *default_scratchpad* yes|no: open the window hidden in the scratchpad.
+	- *default_workspace* <name>: send the window to this workspace.
+	- *default_output* <name>: send the window to this output.
+	- *default_scrolling_extent* <0.1..4.0>: initial column extent for a window
+	  opened in a scrolling workspace.
+
+	Example:
+
+		window_rule [app_id="^foo$"] default_floating yes
+		window_rule [app_id="^foo$"] default_floating_size 800 600
+		window_rule [title="^Picture-in-Picture$"] default_position cursor
 
 *workspace* [--no-auto-back-and-forth] [number] <[num:]name>
 	Switches to the specified workspace. The _num:_ portion of the name is

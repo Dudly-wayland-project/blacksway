@@ -271,6 +271,9 @@ void seatop_begin_touch_down(struct sway_seat *seat, struct wlr_surface *surface
 void seatop_begin_move_floating(struct sway_seat *seat,
 		struct sway_container *con);
 
+void seatop_begin_scroll_pan(struct sway_seat *seat,
+		struct sway_workspace *ws);
+
 void seatop_begin_move_tiling_threshold(struct sway_seat *seat,
 		struct sway_container *con);
 

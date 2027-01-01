@@ -7,6 +7,7 @@
 #include <wayland-server-core.h>
 #include <wlr/util/log.h>
 #include <wlr/util/box.h>
+#include <wlr/types/wlr_output.h>
 #include "list.h"
 #include "log.h"
 #include "sway/animation.h"
@@ -32,6 +33,8 @@ struct sway_animation {
 	struct sway_container *container; // open only
 	struct blacksway_scene_effect *effect;
 	struct blacksway_scene_node *owned_node; // close snapshot only
+	struct blacksway_scene_blur *owned_blur; // close snapshot blur clone
+	struct blacksway_scene_blur *live_blur; // layer live animation blur
 	struct blacksway_fx_shader *window_shader; // close snapshot ref
 	struct sway_animation_config config;
 	double start_ms;
@@ -726,6 +729,12 @@ static void animation_apply(struct sway_animation *anim, double now) {
 	struct blacksway_scene_animation scene_anim;
 	fill_scene_animation(anim, now, &scene_anim);
 	blacksway_scene_effect_set_animation(anim->effect, &scene_anim);
+	struct blacksway_scene_blur *blur = anim->close ?
+		anim->owned_blur :
+		(anim->container ? anim->container->blur : anim->live_blur);
+	if (blur) {
+		blacksway_scene_blur_set_animation(blur, &scene_anim);
+	}
 }
 
 static void animation_unlink_free(struct sway_animation *anim) {
@@ -749,15 +758,27 @@ static void animation_finish(struct sway_animation *anim) {
 		if (anim->effect) {
 			blacksway_scene_effect_set_animation(anim->effect, NULL);
 		}
+		if (anim->container && anim->container->blur) {
+			blacksway_scene_blur_set_animation(
+				anim->container->blur, NULL);
+		} else if (anim->live_blur) {
+			blacksway_scene_blur_set_animation(anim->live_blur, NULL);
+		}
 		anim->effect = NULL;
+		anim->live_blur = NULL;
 		animation_unlink_free(anim);
 		return;
 	}
 	struct blacksway_scene_node *owned = anim->owned_node;
+	struct blacksway_scene_blur *owned_blur = anim->owned_blur;
 	struct blacksway_fx_shader *window_shader = anim->window_shader;
 	anim->effect = NULL;
 	anim->owned_node = NULL;
+	anim->owned_blur = NULL;
 	anim->window_shader = NULL;
+	if (owned_blur) {
+		blacksway_scene_node_destroy(&owned_blur->node);
+	}
 	if (owned) {
 		blacksway_scene_node_destroy(owned);
 	}
@@ -788,6 +809,9 @@ void sway_animation_finish(void) {
 			}
 		}
 		if (anim->close && anim->owned_node) {
+			if (anim->owned_blur) {
+				blacksway_scene_node_destroy(&anim->owned_blur->node);
+			}
 			blacksway_scene_node_destroy(anim->owned_node);
 			blacksway_fx_shader_unref(anim->window_shader);
 		}
@@ -855,6 +879,14 @@ void sway_animation_tick(void) {
 			animation_finish(anim);
 		} else {
 			animation_apply(anim, now);
+		}
+	}
+	if (!wl_list_empty(&animations) && root) {
+		for (int i = 0; i < root->outputs->length; ++i) {
+			struct sway_output *output = root->outputs->items[i];
+			if (output->enabled && output->wlr_output) {
+				wlr_output_schedule_frame(output->wlr_output);
+			}
 		}
 	}
 }
@@ -1219,12 +1251,51 @@ static void start_container_snapshot(struct sway_container *con,
 		return;
 	}
 
+	struct blacksway_scene_blur *blur_clone = NULL;
+	if (!fullscreen_like && con->blur && con->blur->node.enabled &&
+			con->blur->width > 0 && con->blur->height > 0 &&
+			blacksway_scene_blur_get_transparency_mask_source(
+				con->blur) == NULL) {
+		int bx = 0, by = 0;
+		if (blacksway_scene_node_coords(&con->blur->node, &bx, &by)) {
+			blur_clone = blacksway_scene_blur_create(
+				root->layers.animations,
+				con->blur->width, con->blur->height);
+			if (blur_clone) {
+				blacksway_scene_blur_set_corner_radii(blur_clone,
+					con->blur->corners);
+				blacksway_scene_blur_set_clipped_region(blur_clone,
+					con->blur->clipped_region);
+				blacksway_scene_blur_set_alpha(blur_clone,
+					con->blur->alpha);
+				blacksway_scene_blur_set_strength(blur_clone,
+					con->blur->strength);
+				blacksway_scene_blur_set_should_only_blur_bottom_layer(
+					blur_clone,
+					con->blur->should_only_blur_bottom_layer);
+				blacksway_scene_blur_set_ignore_alpha_threshold(
+					blur_clone,
+					con->blur->ignore_alpha_threshold);
+				blacksway_scene_blur_set_effects(blur_clone,
+					con->blur->noise, con->blur->saturation);
+				blacksway_scene_node_set_position(
+					&blur_clone->node, bx, by);
+				blacksway_scene_node_lower_to_bottom(
+					&blur_clone->node);
+			}
+		}
+	}
+
 	struct sway_animation *anim = animation_create(NULL, snapshot,
 		event, true, cfg);
 	if (!anim) {
+		if (blur_clone) {
+			blacksway_scene_node_destroy(&blur_clone->node);
+		}
 		blacksway_scene_node_destroy(&snapshot->tree.node);
 		return;
 	}
+	anim->owned_blur = blur_clone;
 	if (event == SWAY_ANIM_WINDOWS_CLOSE && con->current.workspace) {
 		anim->workspace_id = con->current.workspace->node.id;
 		if (con->current.workspace->output) {
@@ -1366,6 +1437,7 @@ void sway_animation_start_layer(struct sway_layer_surface *surface,
 		struct sway_animation *anim = animation_create(NULL, effect,
 			SWAY_ANIM_LAYERS, false, cfg);
 		if (anim) {
+			anim->live_blur = surface->blur_node;
 			animation_apply(anim, anim->start_ms);
 		}
 		return;
@@ -1397,13 +1469,55 @@ void sway_animation_start_layer(struct sway_layer_surface *surface,
 		blacksway_scene_node_destroy(&snapshot->tree.node);
 		return;
 	}
+	struct blacksway_scene_blur *blur_clone = NULL;
+	if (surface->blur_node && surface->blur_node->node.enabled &&
+			surface->blur_node->width > 0 &&
+			surface->blur_node->height > 0 &&
+			blacksway_scene_blur_get_transparency_mask_source(
+				surface->blur_node) == NULL) {
+		int bx = 0, by = 0;
+		if (blacksway_scene_node_coords(&surface->blur_node->node,
+				&bx, &by)) {
+			blur_clone = blacksway_scene_blur_create(
+				root->layers.animations,
+				surface->blur_node->width,
+				surface->blur_node->height);
+			if (blur_clone) {
+				blacksway_scene_blur_set_corner_radii(blur_clone,
+					surface->blur_node->corners);
+				blacksway_scene_blur_set_clipped_region(blur_clone,
+					surface->blur_node->clipped_region);
+				blacksway_scene_blur_set_alpha(blur_clone,
+					surface->blur_node->alpha);
+				blacksway_scene_blur_set_strength(blur_clone,
+					surface->blur_node->strength);
+				blacksway_scene_blur_set_should_only_blur_bottom_layer(
+					blur_clone,
+					surface->blur_node->should_only_blur_bottom_layer);
+				blacksway_scene_blur_set_ignore_alpha_threshold(
+					blur_clone,
+					surface->blur_node->ignore_alpha_threshold);
+				blacksway_scene_blur_set_effects(blur_clone,
+					surface->blur_node->noise,
+					surface->blur_node->saturation);
+				blacksway_scene_node_set_position(
+					&blur_clone->node, bx, by);
+				blacksway_scene_node_lower_to_bottom(
+					&blur_clone->node);
+			}
+		}
+	}
 	struct sway_animation *anim = animation_create(NULL, snapshot,
 		SWAY_ANIM_LAYERS, true, cfg);
 	if (!anim) {
+		if (blur_clone) {
+			blacksway_scene_node_destroy(&blur_clone->node);
+		}
 		blacksway_scene_node_destroy(&snapshot->tree.node);
 		return;
 	}
 	anim->owned_node = &snapshot->tree.node;
+	anim->owned_blur = blur_clone;
 	blacksway_scene_effect_autosize(snapshot);
 	animation_apply(anim, anim->start_ms);
 }

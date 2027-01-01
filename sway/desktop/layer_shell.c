@@ -329,7 +329,9 @@ static struct sway_layer_surface *sway_layer_surface_create(
 	}
 	struct blacksway_scene_tree *effect_tree = surface->effect ?
 		&surface->effect->tree : surface->tree;
-	surface->blur_node = blacksway_scene_blur_create(effect_tree, 0, 0);
+	// Layer blur samples the output backdrop, so keep it outside the effect
+	// capture tree and animate it alongside the effect instead.
+	surface->blur_node = blacksway_scene_blur_create(surface->tree, 0, 0);
 	if (!surface->blur_node) {
 		sway_log(SWAY_ERROR, "Failed to allocate a layer blur node");
 		failed = true;

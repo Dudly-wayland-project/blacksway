@@ -13,6 +13,7 @@
 #include "sway/output.h"
 #include "sway/server.h"
 #include "sway/scene_descriptor.h"
+#include "sway/tree/layout.h"
 #include "sway/tree/view.h"
 #include "sway/tree/workspace.h"
 #include "log.h"
@@ -369,6 +370,20 @@ static void handle_button(struct sway_seat *seat, uint32_t time_msec,
 		return;
 	}
 
+	// Handle scrolling pan with the floating modifier and middle button
+	if (mod_pressed && button == BTN_MIDDLE &&
+			state == WL_POINTER_BUTTON_STATE_PRESSED) {
+		struct sway_workspace *pan_ws = cont ?
+			cont->pending.workspace :
+			(node && node->type == N_WORKSPACE ?
+				node->sway_workspace : NULL);
+		if (pan_ws &&
+				pan_ws->layout_state.mode == SWAY_LAYOUT_SCROLLING) {
+			seatop_begin_scroll_pan(seat, pan_ws);
+			return;
+		}
+	}
+
 	// Handle clicking an empty workspace
 	if (node && node->type == N_WORKSPACE) {
 		if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
@@ -485,6 +500,19 @@ static void handle_button(struct sway_seat *seat, uint32_t time_msec,
 			seatop_begin_resize_floating(seat, floater, edge);
 			return;
 		}
+	}
+
+	// Handle scrolling pan from a title bar when enabled
+	if (!mod_pressed && titlebar_left_btn_pressed &&
+			state == WL_POINTER_BUTTON_STATE_PRESSED &&
+			cont && !is_floating_or_child &&
+			cont->pending.fullscreen_mode == FULLSCREEN_NONE &&
+			cont->pending.workspace &&
+			cont->pending.workspace->layout_state.mode ==
+				SWAY_LAYOUT_SCROLLING &&
+			cont->pending.workspace->layout_state.scrolling_title_bar_pan) {
+		seatop_begin_scroll_pan(seat, cont->pending.workspace);
+		return;
 	}
 
 	// Handle moving a tiling container
@@ -748,6 +776,33 @@ static void handle_pointer_axis(struct sway_seat *seat,
 	if (binding) {
 		seat_execute_command(seat, binding);
 		handled = true;
+	}
+
+	// Scroll the scrolling workspace strip with the floating modifier + wheel
+	if (!handled && (modifiers & config->floating_mod)) {
+		struct sway_workspace *scroll_ws = cont ?
+			cont->pending.workspace :
+			(node && node->type == N_WORKSPACE ?
+				node->sway_workspace : NULL);
+		if (scroll_ws &&
+				scroll_ws->layout_state.mode == SWAY_LAYOUT_SCROLLING) {
+			int step = scroll_ws->layout_state.scrolling_scroll_step;
+			if (step < 1) {
+				step = 60;
+			}
+			double amount = 0;
+			if (button == SWAY_SCROLL_UP || button == SWAY_SCROLL_LEFT) {
+				amount = -step;
+			} else if (button == SWAY_SCROLL_DOWN ||
+					button == SWAY_SCROLL_RIGHT) {
+				amount = step;
+			}
+			if (amount != 0 &&
+					sway_layout_scrolling_scroll(scroll_ws, amount)) {
+				transaction_commit_dirty();
+			}
+			handled = true;
+		}
 	}
 
 	// Scrolling on a tabbed or stacked title bar (handled as press event)

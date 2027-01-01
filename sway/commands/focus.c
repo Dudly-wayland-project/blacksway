@@ -225,6 +225,55 @@ static struct sway_node *node_get_in_direction_tiling(
 	return NULL;
 }
 
+static bool scrolling_focus_direction(struct sway_workspace *ws,
+		struct sway_container *container, struct sway_seat *seat,
+		enum wlr_direction direction, struct sway_node **out) {
+	if (!ws || !container ||
+			ws->layout_state.mode != SWAY_LAYOUT_SCROLLING ||
+			container_is_floating_or_child(container)) {
+		return false;
+	}
+	bool vertical = ws->layout_state.scrolling_axis ==
+		SWAY_SCROLLING_VERTICAL;
+	bool strip_direction = vertical ?
+		(direction == WLR_DIRECTION_UP ||
+		 direction == WLR_DIRECTION_DOWN) :
+		(direction == WLR_DIRECTION_LEFT ||
+		 direction == WLR_DIRECTION_RIGHT);
+	if (!strip_direction) {
+		return false;
+	}
+	struct sway_container *column = container;
+	while (column->pending.parent) {
+		column = column->pending.parent;
+	}
+	if (column->pending.workspace != ws) {
+		return false;
+	}
+	int index = list_find(ws->tiling, column);
+	if (index < 0) {
+		return false;
+	}
+	int step = direction == WLR_DIRECTION_LEFT ||
+		direction == WLR_DIRECTION_UP ? -1 : 1;
+	int target_index = index + step;
+	if (target_index < 0 ||
+			target_index >= (int)ws->tiling->length) {
+		if (config->focus_wrapping == WRAP_NO ||
+				ws->tiling->length <= 1) {
+			*out = NULL;
+			return true;
+		}
+		target_index = target_index < 0 ?
+			ws->tiling->length - 1 : 0;
+	}
+	struct sway_container *target = ws->tiling->items[target_index];
+	struct sway_container *view =
+		seat_get_focus_inactive_view(seat, &target->node);
+	*out = view ? &view->node : &target->node;
+	return true;
+}
+
 static bool ranges_overlap(double a_start, double a_end,
 		double b_start, double b_end) {
 	return fmin(a_end, b_end) > fmax(a_start, b_start);
@@ -543,7 +592,15 @@ struct cmd_results *cmd_focus(int argc, char **argv) {
 		return cmd_results_new(CMD_FAILURE, "");
 	}
 	struct sway_node *next_focus = NULL;
+	bool scrolling_handled = false;
 	if (!container_is_floating(container) && workspace &&
+			workspace->layout_state.mode == SWAY_LAYOUT_SCROLLING) {
+		scrolling_handled = scrolling_focus_direction(workspace,
+			container, seat, direction, &next_focus);
+	}
+	if (scrolling_handled) {
+		// Focus handled by scrolling strip navigation.
+	} else if (!container_is_floating(container) && workspace &&
 			workspace->layout_state.mode == SWAY_LAYOUT_MASTER &&
 			container->pending.parent == NULL) {
 		next_focus = node_get_in_direction_master(workspace, container,

@@ -122,6 +122,9 @@ struct sway_view {
 
 	int max_render_time; // In milliseconds
 
+	// -1: default, 0: default_focused no, 1: default_focused yes.
+	int initial_focused;
+
 	enum seat_config_shortcuts_inhibit shortcuts_inhibit;
 
 	enum sway_view_tearing_mode tearing_mode;

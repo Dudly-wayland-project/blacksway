@@ -82,12 +82,19 @@ void container_resize_tiled(struct sway_container *con,
 	struct sway_workspace *scroll_ws = con->pending.workspace;
 	if (scroll_ws &&
 			scroll_ws->layout_state.mode == SWAY_LAYOUT_SCROLLING &&
-			!container_is_floating_or_child(con) &&
-			(axis & (WLR_EDGE_LEFT | WLR_EDGE_RIGHT))) {
-		if (sway_layout_scrolling_resize(scroll_ws, con, axis, amount)) {
-			arrange_workspace(scroll_ws);
+			!container_is_floating_or_child(con)) {
+		bool vertical_axis = scroll_ws->layout_state.scrolling_axis ==
+			SWAY_SCROLLING_VERTICAL;
+		uint32_t primary = vertical_axis ?
+			(WLR_EDGE_TOP | WLR_EDGE_BOTTOM) :
+			(WLR_EDGE_LEFT | WLR_EDGE_RIGHT);
+		if (axis & primary) {
+			if (sway_layout_scrolling_resize(scroll_ws, con, axis,
+					amount)) {
+				arrange_workspace(scroll_ws);
+			}
+			return;
 		}
-		return;
 	}
 
 	con = container_find_resize_parent(con, axis);

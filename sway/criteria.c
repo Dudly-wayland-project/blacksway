@@ -107,6 +107,7 @@ void criteria_destroy(struct criteria *criteria) {
 	pattern_destroy(criteria->sandbox_instance_id);
 	pattern_destroy(criteria->tag);
 	free(criteria->target);
+	free(criteria->window_rule_string);
 	free(criteria->cmdlist);
 	free(criteria->raw);
 	free(criteria);
@@ -490,6 +491,75 @@ list_t *criteria_for_view(struct sway_view *view, enum criteria_type types) {
 		}
 	}
 	return matches;
+}
+
+static void window_rule_apply_state(struct criteria *criteria,
+		struct sway_window_rule_state *state) {
+	switch (criteria->window_rule_property) {
+	case WINDOW_RULE_DEFAULT_FLOATING:
+		state->has_default_floating = true;
+		state->default_floating = criteria->window_rule_bool;
+		break;
+	case WINDOW_RULE_DEFAULT_FLOATING_SIZE:
+		state->has_floating_size = true;
+		state->floating_width = criteria->window_rule_value1;
+		state->floating_height = criteria->window_rule_value2;
+		break;
+	case WINDOW_RULE_DEFAULT_FLOATING_SIZE_RELATIVE:
+		state->has_floating_size_relative = true;
+		state->floating_rel_width = criteria->window_rule_value1;
+		state->floating_rel_height = criteria->window_rule_value2;
+		break;
+	case WINDOW_RULE_DEFAULT_POSITION:
+		state->has_position = true;
+		state->position = criteria->window_rule_position;
+		break;
+	case WINDOW_RULE_DEFAULT_FULLSCREEN:
+		state->has_fullscreen = true;
+		state->fullscreen = criteria->window_rule_bool;
+		break;
+	case WINDOW_RULE_DEFAULT_STICKY:
+		state->has_sticky = true;
+		state->sticky = criteria->window_rule_bool;
+		break;
+	case WINDOW_RULE_DEFAULT_FOCUSED:
+		state->has_focused = true;
+		state->focused = criteria->window_rule_bool;
+		break;
+	case WINDOW_RULE_DEFAULT_SCRATCHPAD:
+		state->has_scratchpad = true;
+		state->scratchpad = criteria->window_rule_bool;
+		break;
+	case WINDOW_RULE_DEFAULT_WORKSPACE:
+		state->workspace = criteria->window_rule_string;
+		break;
+	case WINDOW_RULE_DEFAULT_OUTPUT:
+		state->output = criteria->window_rule_string;
+		break;
+	case WINDOW_RULE_DEFAULT_SCROLLING_EXTENT:
+		state->has_scrolling_extent = true;
+		state->scrolling_extent = criteria->window_rule_value1;
+		break;
+	case WINDOW_RULE_NONE:
+		break;
+	}
+}
+
+void criteria_apply_window_rules(struct sway_view *view,
+		struct sway_window_rule_state *state) {
+	if (!view || !state) {
+		return;
+	}
+	list_t *criterias = config->criteria;
+	for (int i = 0; i < criterias->length; ++i) {
+		struct criteria *criteria = criterias->items[i];
+		if (criteria->type != CT_WINDOW_RULE) {
+			continue;
+		}
+		if (criteria_matches_view(criteria, view)) {
+			window_rule_apply_state(criteria, state);
+		}
+	}
 }
 
 struct match_data {

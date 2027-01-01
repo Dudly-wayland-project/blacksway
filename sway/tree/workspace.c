@@ -230,10 +230,19 @@ struct sway_workspace *workspace_create(struct sway_output *output,
 	ws->layout_state.master_new_becomes_master =
 		config->master_new_becomes_master;
 	ws->layout_state.scrolling_scroll_step = config->scrolling_scroll_step;
+	ws->layout_state.scrolling_title_bar_pan =
+		config->scrolling_title_bar_pan;
+	ws->layout_state.scrolling_axis = config->scrolling_axis;
 	if (ws->layout_state.mode == SWAY_LAYOUT_MASTER ||
 			ws->layout_state.mode == SWAY_LAYOUT_SCROLLING) {
 		ws->layout_state.classic_layout = ws->layout;
-		ws->layout = L_HORIZ;
+		if (ws->layout_state.mode == SWAY_LAYOUT_SCROLLING &&
+				ws->layout_state.scrolling_axis ==
+					SWAY_SCROLLING_VERTICAL) {
+			ws->layout = L_VERT;
+		} else {
+			ws->layout = L_HORIZ;
+		}
 	}
 	ws->current.layout_state = ws->layout_state;
 	ws->floating = create_list();

@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <math.h>
 #include <drm_fourcc.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -1128,6 +1129,18 @@ void container_set_floating(struct sway_container *container, bool enable) {
 
 	if (enable) {
 		struct sway_container *old_parent = container->pending.parent;
+		if (workspace) {
+			struct sway_container *top = container;
+			while (top->pending.parent) {
+				top = top->pending.parent;
+			}
+			int index = list_find(workspace->tiling, top);
+			container->has_saved_tiling_slot = index >= 0;
+			container->saved_tiling_index = index >= 0 ? index : 0;
+			container->saved_scrolling_extent = top->scrolling_extent;
+			container->saved_width_fraction = container->width_fraction;
+			container->saved_height_fraction = container->height_fraction;
+		}
 		container_detach(container);
 		workspace_add_floating(workspace, container);
 		if (container->view) {
@@ -1157,9 +1170,42 @@ void container_set_floating(struct sway_container *container, bool enable) {
 			root_scratchpad_remove_container(container);
 		}
 		container_detach(container);
+		bool restored_slot = false;
+		if (container->has_saved_tiling_slot && workspace &&
+				(workspace->layout_state.mode == SWAY_LAYOUT_MASTER ||
+				 workspace->layout_state.mode == SWAY_LAYOUT_SCROLLING ||
+				 workspace->layout_state.mode == SWAY_LAYOUT_DWINDLE)) {
+			int index = container->saved_tiling_index;
+			if (index < 0) {
+				index = 0;
+			}
+			if (index > (int)workspace->tiling->length) {
+				index = workspace->tiling->length;
+			}
+			workspace_insert_tiling_direct(workspace, container, index);
+			if (workspace->layout_state.mode == SWAY_LAYOUT_SCROLLING) {
+				double extent = container->saved_scrolling_extent;
+				if (!isfinite(extent) || extent <= 0) {
+					extent = workspace->layout_state.scrolling_extent;
+				}
+				container->scrolling_extent =
+					fmin(4.0, fmax(0.1, extent));
+			} else {
+				container->scrolling_extent = 0;
+			}
+			container->width_fraction = 0;
+			container->height_fraction = 0;
+			container->pending.width = workspace->width;
+			container->pending.height = workspace->height;
+			container->has_saved_tiling_slot = false;
+			restored_slot = true;
+		}
 		struct sway_container *reference =
+			restored_slot ? NULL :
 			seat_get_focus_inactive_tiling(seat, workspace);
-		if (reference) {
+		if (restored_slot) {
+			// The saved slot has been restored above.
+		} else if (reference) {
 			if (reference->view) {
 				container_add_sibling(reference, container, 1);
 			} else {

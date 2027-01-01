@@ -8,6 +8,7 @@
 #include <wlr/types/wlr_foreign_toplevel_management_v1.h>
 #include <wlr/types/wlr_fractional_scale_v1.h>
 #include <wlr/types/wlr_output_layout.h>
+#include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_security_context_v1.h>
 #include <wlr/types/wlr_server_decoration.h>
 #include <wlr/types/wlr_subcompositor.h>
@@ -111,6 +112,7 @@ bool view_init(struct sway_view *view, enum sway_view_type type,
 	view->allow_request_urgent = true;
 	view->shortcuts_inhibit = SHORTCUTS_INHIBIT_DEFAULT;
 	view->tearing_mode = TEARING_WINDOW_HINT;
+	view->initial_focused = -1;
 	wl_signal_init(&view->events.unmap);
 	return true;
 
@@ -716,6 +718,13 @@ static bool should_focus(struct sway_view *view) {
 		return false;
 	}
 
+	if (view->initial_focused == 0) {
+		return false;
+	}
+	if (view->initial_focused == 1) {
+		return true;
+	}
+
 	// If the view is the only one in the focused workspace, it'll get focus
 	// regardless of any no_focus criteria.
 	if (!view->container->pending.parent && !prev_con) {
@@ -811,6 +820,90 @@ static void handle_foreign_destroy(
 	wl_list_remove(&view->foreign_destroy.link);
 }
 
+static struct sway_workspace *window_rule_workspace(
+		const struct sway_window_rule_state *rules) {
+	struct sway_output *rule_output = NULL;
+	if (rules->output) {
+		rule_output = output_by_name_or_id(rules->output);
+	}
+	if (rules->workspace) {
+		struct sway_workspace *ws = workspace_by_name(rules->workspace);
+		if (!ws && rules->workspace[0] >= '0' &&
+				rules->workspace[0] <= '9') {
+			ws = workspace_by_number(rules->workspace);
+		}
+		if (!ws) {
+			ws = workspace_create(rule_output, rules->workspace);
+		}
+		return ws;
+	}
+	if (rule_output) {
+		return output_get_active_workspace(rule_output);
+	}
+	return NULL;
+}
+
+static void apply_initial_floating_geometry(struct sway_container *container,
+		struct sway_workspace *workspace,
+		const struct sway_window_rule_state *rules) {
+	if (rules->has_floating_size || rules->has_floating_size_relative) {
+		double width, height;
+		if (rules->has_floating_size) {
+			width = rules->floating_width;
+			height = rules->floating_height;
+		} else {
+			struct wlr_box box;
+			workspace_get_box(workspace, &box);
+			width = box.width * rules->floating_rel_width;
+			height = box.height * rules->floating_rel_height;
+		}
+		int min_width, max_width, min_height, max_height;
+		floating_calculate_constraints(&min_width, &max_width,
+			&min_height, &max_height);
+		width = fmax(min_width, fmin(width, max_width));
+		height = fmax(min_height, fmin(height, max_height));
+		container->pending.content_width = width;
+		container->pending.content_height = height;
+		container_set_geometry_from_content(container);
+		container_floating_move_to_center(container);
+	}
+	if (rules->has_position &&
+			rules->position == WINDOW_RULE_POSITION_CURSOR) {
+		struct sway_seat *seat = input_manager_current_seat();
+		if (!seat || !seat->cursor || !seat->cursor->cursor) {
+			return;
+		}
+		double cx = seat->cursor->cursor->x;
+		double cy = seat->cursor->cursor->y;
+		double lx = cx - container->pending.width / 2.0;
+		double ly = cy - container->pending.height / 2.0;
+		struct wlr_output *wlr_output = wlr_output_layout_output_at(
+			root->output_layout, cx, cy);
+		if (wlr_output) {
+			struct wlr_box output_box;
+			wlr_output_layout_get_box(root->output_layout, wlr_output,
+				&output_box);
+			if (output_box.width > 0 && output_box.height > 0) {
+				if (container->pending.width >= output_box.width) {
+					lx = output_box.x;
+				} else {
+					lx = fmax(output_box.x, fmin(lx,
+						output_box.x + output_box.width -
+							container->pending.width));
+				}
+				if (container->pending.height >= output_box.height) {
+					ly = output_box.y;
+				} else {
+					ly = fmax(output_box.y, fmin(ly,
+						output_box.y + output_box.height -
+							container->pending.height));
+				}
+			}
+		}
+		container_floating_move_to(container, lx, ly);
+	}
+}
+
 void view_map(struct sway_view *view, struct wlr_surface *wlr_surface,
 			  bool fullscreen, struct wlr_output *fullscreen_output,
 			  bool decoration) {
@@ -828,6 +921,12 @@ void view_map(struct sway_view *view, struct wlr_surface *wlr_surface,
 		}
 	}
 
+	struct sway_window_rule_state rules = {0};
+	criteria_apply_window_rules(view, &rules);
+	if (rules.has_focused) {
+		view->initial_focused = rules.focused ? 1 : 0;
+	}
+
 	// If there is a request to be opened fullscreen on a specific output, try
 	// to honor that request. Otherwise, fallback to assigns, pid mappings,
 	// focused workspace, etc
@@ -835,6 +934,12 @@ void view_map(struct sway_view *view, struct wlr_surface *wlr_surface,
 	if (fullscreen_output && fullscreen_output->data) {
 		struct sway_output *output = fullscreen_output->data;
 		ws = output_get_active_workspace(output);
+	}
+	bool fullscreen_output_requested =
+		fullscreen_output && fullscreen_output->data;
+	if (!ws && !fullscreen_output_requested &&
+			(rules.workspace || rules.output)) {
+		ws = window_rule_workspace(&rules);
 	}
 	if (!ws) {
 		ws = select_workspace(view);
@@ -898,26 +1003,47 @@ void view_map(struct sway_view *view, struct wlr_surface *wlr_surface,
 
 	struct sway_container *container = view->container;
 	bool inserted = false;
-	bool wants_floating = view->impl->wants_floating &&
-		view->impl->wants_floating(view);
-	if (ws && !wants_floating) {
-		if (target_sibling) {
-			inserted = sway_layout_dwindle_insert(ws, target_sibling,
-				container);
-		}
-		if (!inserted) {
-			inserted = sway_layout_master_insert(ws, container);
-		}
-		if (!inserted) {
-			inserted = sway_layout_scrolling_insert(ws, target_sibling,
-				container);
-		}
+	bool wants_floating;
+	if (rules.has_default_floating) {
+		wants_floating = rules.default_floating;
+	} else {
+		wants_floating = view->impl->wants_floating &&
+			view->impl->wants_floating(view);
 	}
-	if (!inserted) {
-		if (target_sibling) {
-			container_add_sibling(target_sibling, container, 1);
-		} else if (ws) {
-			container = workspace_add_tiling(ws, container);
+	bool initial_floating = false;
+	if (ws && wants_floating) {
+		if (ws->output && (ws->width <= 0 || ws->height <= 0)) {
+			arrange_workspace(ws);
+		}
+		workspace_add_floating(ws, container);
+		initial_floating = true;
+		inserted = true;
+	}
+	if (!wants_floating) {
+		if (ws) {
+			if (target_sibling) {
+				inserted = sway_layout_dwindle_insert(ws,
+					target_sibling, container);
+			}
+			if (!inserted) {
+				inserted = sway_layout_master_insert(ws, container);
+			}
+			if (!inserted) {
+				inserted = sway_layout_scrolling_insert(ws,
+					target_sibling, container);
+			}
+		}
+		if (!inserted) {
+			if (target_sibling) {
+				container_add_sibling(target_sibling, container, 1);
+			} else if (ws) {
+				container = workspace_add_tiling(ws, container);
+			}
+		}
+		if (ws && ws->layout_state.mode == SWAY_LAYOUT_SCROLLING &&
+				rules.has_scrolling_extent) {
+			view->container->scrolling_extent =
+				rules.scrolling_extent;
 		}
 	}
 	ipc_event_window(view->container, "new");
@@ -926,13 +1052,35 @@ void view_map(struct sway_view *view, struct wlr_surface *wlr_surface,
 		view_update_csd_from_client(view, decoration);
 	}
 
-	if (view->impl->wants_floating && view->impl->wants_floating(view)) {
-		view->container->pending.border = config->floating_border;
-		view->container->pending.border_thickness = config->floating_border_thickness;
-		container_set_floating(view->container, true);
+	if (wants_floating) {
+		container->pending.border = config->floating_border;
+		container->pending.border_thickness =
+			config->floating_border_thickness;
+		if (initial_floating) {
+			view_set_tiled(view, false);
+			if (view->using_csd) {
+				container->saved_border = container->pending.border;
+				container->pending.border = B_CSD;
+				if (view->xdg_decoration) {
+					struct sway_xdg_decoration *deco =
+						view->xdg_decoration;
+					wlr_xdg_toplevel_decoration_v1_set_mode(
+						deco->wlr_xdg_decoration,
+						WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE);
+				}
+			}
+			container_floating_set_default_size(container);
+			container_floating_resize_and_center(container);
+			apply_initial_floating_geometry(container, ws, &rules);
+			if (rules.has_sticky && rules.sticky) {
+				container->is_sticky = true;
+			}
+		} else {
+			container_set_floating(container, true);
+		}
 	} else {
-		view->container->pending.border = config->border;
-		view->container->pending.border_thickness = config->border_thickness;
+		container->pending.border = config->border;
+		container->pending.border_thickness = config->border_thickness;
 		view_set_tiled(view, true);
 	}
 
@@ -949,7 +1097,9 @@ void view_map(struct sway_view *view, struct wlr_surface *wlr_surface,
 	view_update_title(view, false);
 	container_update_representation(container);
 
-	if (fullscreen) {
+	bool should_fullscreen = rules.has_fullscreen ?
+		rules.fullscreen : fullscreen;
+	if (should_fullscreen) {
 		container_set_fullscreen(view->container, true);
 		arrange_workspace(view->container->pending.workspace);
 	} else {
@@ -961,6 +1111,10 @@ void view_map(struct sway_view *view, struct wlr_surface *wlr_surface,
 	}
 
 	view_execute_criteria(view);
+	if (rules.has_scratchpad && rules.scratchpad &&
+			!view->container->scratchpad) {
+		root_scratchpad_add_container(view->container, NULL);
+	}
 	sway_animation_start_open(view->container);
 
 	bool set_focus = should_focus(view);

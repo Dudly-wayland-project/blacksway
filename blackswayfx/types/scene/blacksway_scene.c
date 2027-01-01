@@ -249,6 +249,36 @@ static void scene_effect_geometry_box(const struct blacksway_scene_effect *effec
 	box->height = (int)ceil(max_y) - box->y;
 }
 
+static void scene_blur_geometry_box(const struct blacksway_scene_blur *blur,
+		struct wlr_box *box) {
+	*box = (struct wlr_box){0, 0, blur->width, blur->height};
+	if (!blur->animation.active) {
+		return;
+	}
+	const struct blacksway_scene_animation *anim = &blur->animation;
+	if (blur->width <= 0 || blur->height <= 0) {
+		return;
+	}
+	double scale_x = isfinite(anim->scale_x) && anim->scale_x > 0.0 ?
+		anim->scale_x : 1.0;
+	double scale_y = isfinite(anim->scale_y) && anim->scale_y > 0.0 ?
+		anim->scale_y : 1.0;
+	double base_w = blur->width;
+	double base_h = blur->height;
+	double w = base_w * scale_x;
+	double h = base_h * scale_y;
+	double x = (base_w - w) / 2.0 + anim->offset_x;
+	double y = (base_h - h) / 2.0 + anim->offset_y;
+	double min_x = x < 0 ? x : 0;
+	double min_y = y < 0 ? y : 0;
+	double max_x = x + w > base_w ? x + w : base_w;
+	double max_y = y + h > base_h ? y + h : base_h;
+	box->x = (int)floor(min_x);
+	box->y = (int)floor(min_y);
+	box->width = (int)ceil(max_x) - box->x;
+	box->height = (int)ceil(max_y) - box->y;
+}
+
 static struct blacksway_scene_effect *scene_node_active_effect(
 		struct blacksway_scene_node *node) {
 	for (struct blacksway_scene_node *current = node; current;
@@ -1501,6 +1531,19 @@ void blacksway_scene_blur_set_effects(struct blacksway_scene_blur *blur, float n
 	scene_node_update(&blur->node, NULL);
 }
 
+void blacksway_scene_blur_set_animation(struct blacksway_scene_blur *blur,
+		const struct blacksway_scene_animation *animation) {
+	if (!blur) {
+		return;
+	}
+	if (animation && animation->active) {
+		blur->animation = *animation;
+	} else {
+		memset(&blur->animation, 0, sizeof(blur->animation));
+	}
+	scene_node_update(&blur->node, NULL);
+}
+
 void blacksway_scene_blur_set_clipped_region(struct blacksway_scene_blur *blur,
 		struct clipped_region clipped_region) {
 	if (fx_corner_radii_eq(blur->clipped_region.corners, clipped_region.corners) &&
@@ -2557,6 +2600,138 @@ static float get_luminance_multiplier(const struct wlr_color_luminances *src_lum
 	return (dst_lum->reference / src_lum->reference) * (src_lum->max / dst_lum->max);
 }
 
+static void scene_render_shadow_direct(struct blacksway_scene_shadow *shadow,
+		int lx, int ly, const struct render_data *data,
+		const struct blacksway_scene_animation *anim) {
+	if (!shadow || !anim || !anim->active) {
+		return;
+	}
+	float opacity = isfinite(anim->opacity) ? anim->opacity : 1.0f;
+	if (opacity <= 0.0f) {
+		return;
+	}
+	if (opacity > 1.0f) {
+		opacity = 1.0f;
+	}
+	double scale_x = isfinite(anim->scale_x) && anim->scale_x > 0.0 ?
+		anim->scale_x : 1.0;
+	double scale_y = isfinite(anim->scale_y) && anim->scale_y > 0.0 ?
+		anim->scale_y : 1.0;
+	double offset_x = isfinite(anim->offset_x) ? anim->offset_x : 0.0;
+	double offset_y = isfinite(anim->offset_y) ? anim->offset_y : 0.0;
+	double anim_scale = (scale_x + scale_y) * 0.5;
+
+	int local_x = lx - data->logical.x;
+	int local_y = ly - data->logical.y;
+	int base_w = shadow->width;
+	int base_h = shadow->height;
+	if (base_w <= 0 || base_h <= 0) {
+		return;
+	}
+	int anim_w = (int)lround(base_w * scale_x);
+	int anim_h = (int)lround(base_h * scale_y);
+	if (anim_w < 1) {
+		anim_w = 1;
+	}
+	if (anim_h < 1) {
+		anim_h = 1;
+	}
+	int anim_x = local_x + (int)lround((base_w - anim_w) / 2.0 + offset_x);
+	int anim_y = local_y + (int)lround((base_h - anim_h) / 2.0 + offset_y);
+
+	pixman_region32_t render_region;
+	pixman_region32_init_rect(&render_region, anim_x, anim_y,
+		anim_w, anim_h);
+	logical_to_buffer_coords(&render_region, data, true);
+	pixman_region32_intersect(&render_region, &render_region, &data->damage);
+	if (pixman_region32_empty(&render_region)) {
+		pixman_region32_fini(&render_region);
+		return;
+	}
+
+	struct wlr_box dst_box = {
+		.x = anim_x,
+		.y = anim_y,
+		.width = anim_w,
+		.height = anim_h,
+	};
+	transform_output_box(&dst_box, data);
+	enum wl_output_transform node_transform =
+		wlr_output_transform_compose(WL_OUTPUT_TRANSFORM_NORMAL,
+			data->transform);
+
+	struct wlr_box clipped_box = shadow->clipped_region.area;
+	clipped_box.x = anim_x + (int)lround(clipped_box.x * scale_x);
+	clipped_box.y = anim_y + (int)lround(clipped_box.y * scale_y);
+	clipped_box.width = (int)lround(clipped_box.width * scale_x);
+	clipped_box.height = (int)lround(clipped_box.height * scale_y);
+	transform_output_box(&clipped_box, data);
+	struct fx_corner_radii clipped_corners = corner_radii_new(
+		(int)lround(shadow->clipped_region.corners.top_left * anim_scale),
+		(int)lround(shadow->clipped_region.corners.top_right * anim_scale),
+		(int)lround(shadow->clipped_region.corners.bottom_right * anim_scale),
+		(int)lround(shadow->clipped_region.corners.bottom_left * anim_scale));
+	fx_corner_radii_transform(node_transform, &clipped_corners);
+
+	struct fx_gles_render_pass *fx_pass = fx_get_render_pass(data->render_pass);
+	struct fx_render_box_shadow_options shadow_options = {
+		.box = dst_box,
+		.clipped_region = {
+			.area = clipped_box,
+			.corners = fx_corner_radii_scale(clipped_corners,
+				data->scale),
+		},
+		.blur_sigma = shadow->blur_sigma * (float)anim_scale,
+		.corner_radius = shadow->corner_radius * data->scale *
+			(float)anim_scale,
+		.color = {
+			.r = shadow->color[0] * opacity,
+			.g = shadow->color[1] * opacity,
+			.b = shadow->color[2] * opacity,
+			.a = shadow->color[3] * opacity,
+		},
+		.clip = &render_region,
+	};
+	fx_render_pass_add_box_shadow(fx_pass, &shadow_options);
+	pixman_region32_fini(&render_region);
+}
+
+static void scene_render_effect_shadows_direct(
+		struct blacksway_scene_node *node, int lx, int ly,
+		const struct render_data *data,
+		const struct blacksway_scene_animation *anim,
+		uint32_t inherited_part) {
+	if (!node || !node->enabled || node->skip_render) {
+		return;
+	}
+	uint32_t part = node->effect_part ? node->effect_part : inherited_part;
+	if (node->type == BLACKSWAY_SCENE_NODE_TREE) {
+		struct blacksway_scene_tree *tree =
+			blacksway_scene_tree_from_node(node);
+		struct blacksway_scene_node *child;
+		wl_list_for_each(child, &tree->children, link) {
+			scene_render_effect_shadows_direct(child,
+				lx + child->x, ly + child->y, data, anim, part);
+		}
+		return;
+	}
+	if (node->type == BLACKSWAY_SCENE_NODE_EFFECT) {
+		struct blacksway_scene_effect *effect =
+			blacksway_scene_effect_from_node(node);
+		struct blacksway_scene_node *child;
+		wl_list_for_each(child, &effect->tree.children, link) {
+			scene_render_effect_shadows_direct(child,
+				lx + child->x, ly + child->y, data, anim, part);
+		}
+		return;
+	}
+	if (node->type == BLACKSWAY_SCENE_NODE_SHADOW &&
+			(part & BLACKSWAY_SCENE_EFFECT_PART_SHADOW)) {
+		scene_render_shadow_direct(
+			blacksway_scene_shadow_from_node(node), lx, ly, data, anim);
+	}
+}
+
 static void effect_render_node(struct blacksway_scene_node *node,
 		int lx, int ly, const struct render_data *data,
 		uint32_t inherited_part, uint32_t include_mask,
@@ -2868,6 +3043,7 @@ static void scene_render_effect(struct blacksway_scene_node *node,
 	bool window_usable = effect_shader_usable(fxr, window_shader);
 	bool anim_usable = anim_active &&
 		effect_shader_usable(fxr, effect->animation.shader);
+	bool direct_shadow = anim_active && !anim_usable && !window_usable;
 
 	if (!anim_active && !window_usable) {
 		scene_render_effect_direct_all(effect, entry, data,
@@ -2884,6 +3060,21 @@ static void scene_render_effect(struct blacksway_scene_node *node,
 		scene_render_effect_direct_all(effect, entry, data,
 			BLACKSWAY_SCENE_EFFECT_PART_ALL, true);
 		return;
+	}
+
+	if (direct_shadow) {
+		struct blacksway_scene_node *child;
+		wl_list_for_each(child, &effect->tree.children, link) {
+			scene_render_effect_shadows_direct(child,
+				entry->x + child->x, entry->y + child->y,
+				data, &effect->animation,
+				BLACKSWAY_SCENE_EFFECT_PART_NONE);
+		}
+	}
+	uint32_t capture_include_mask = include_mask;
+	if (direct_shadow) {
+		capture_include_mask &=
+			~BLACKSWAY_SCENE_EFFECT_PART_SHADOW;
 	}
 
 	if (!capture_all) {
@@ -2948,9 +3139,11 @@ static void scene_render_effect(struct blacksway_scene_node *node,
 	wl_list_for_each(child, &effect->tree.children, link) {
 		effect_render_node(child, entry->x + child->x,
 			entry->y + child->y, &cap_data,
-			BLACKSWAY_SCENE_EFFECT_PART_NONE, include_mask, true);
+			BLACKSWAY_SCENE_EFFECT_PART_NONE,
+			capture_include_mask, true);
 	}
-	scene_render_effect_extras(effect, &cap_data, include_mask, true);
+	scene_render_effect_extras(effect, &cap_data,
+		capture_include_mask, true);
 	pixman_region32_fini(&cap_data.damage);
 
 	fx_pass->buffer = saved_buffer;
@@ -3070,6 +3263,17 @@ static void scene_entry_render(struct render_list_entry *entry, const struct ren
 			blacksway_scene_effect_from_node(node);
 		struct wlr_box box;
 		scene_effect_geometry_box(effect, &box);
+		if (box.width > 0 && box.height > 0) {
+			pixman_region32_init_rect(&render_region,
+				entry->x + box.x, entry->y + box.y,
+				box.width, box.height);
+		}
+	} else if (node->type == BLACKSWAY_SCENE_NODE_BLUR &&
+			blacksway_scene_blur_from_node(node)->animation.active) {
+		struct blacksway_scene_blur *blur =
+			blacksway_scene_blur_from_node(node);
+		struct wlr_box box;
+		scene_blur_geometry_box(blur, &box);
 		if (box.width > 0 && box.height > 0) {
 			pixman_region32_init_rect(&render_region,
 				entry->x + box.x, entry->y + box.y,
@@ -3320,6 +3524,49 @@ static void scene_entry_render(struct render_list_entry *entry, const struct ren
 		break;
 	case BLACKSWAY_SCENE_NODE_BLUR:;
 		struct blacksway_scene_blur *blur = blacksway_scene_blur_from_node(node);
+		float blur_alpha = blur->alpha;
+		float blur_corner_scale = 1.0f;
+		if (blur->animation.active) {
+			const struct blacksway_scene_animation *anim = &blur->animation;
+			float opacity = isfinite(anim->opacity) ? anim->opacity : 1.0f;
+			if (opacity <= 0.0f) {
+				break;
+			}
+			if (opacity > 1.0f) {
+				opacity = 1.0f;
+			}
+			blur_alpha *= opacity;
+			double scale_x = isfinite(anim->scale_x) &&
+				anim->scale_x > 0.0 ? anim->scale_x : 1.0;
+			double scale_y = isfinite(anim->scale_y) &&
+				anim->scale_y > 0.0 ? anim->scale_y : 1.0;
+			double offset_x = isfinite(anim->offset_x) ?
+				anim->offset_x : 0.0;
+			double offset_y = isfinite(anim->offset_y) ?
+				anim->offset_y : 0.0;
+			int base_w = blur->width;
+			int base_h = blur->height;
+			int anim_w = (int)lround(base_w * scale_x);
+			int anim_h = (int)lround(base_h * scale_y);
+			if (anim_w < 1) {
+				anim_w = 1;
+			}
+			if (anim_h < 1) {
+				anim_h = 1;
+			}
+			int anim_x = x + (int)lround((base_w - anim_w) / 2.0 +
+				offset_x);
+			int anim_y = y + (int)lround((base_h - anim_h) / 2.0 +
+				offset_y);
+			dst_box = (struct wlr_box){
+				.x = anim_x,
+				.y = anim_y,
+				.width = anim_w,
+				.height = anim_h,
+			};
+			transform_output_box(&dst_box, data);
+			blur_corner_scale = (float)((scale_x + scale_y) * 0.5);
+		}
 
 		struct wlr_texture *tex = NULL;
 		struct blacksway_scene_buffer *mask = blacksway_scene_blur_get_transparency_mask_source(blur);
@@ -3353,12 +3600,13 @@ static void scene_entry_render(struct render_list_entry *entry, const struct ren
 					.dst_box = dst_box,
 					.transform = mask_transform,
 					.clip = &render_region,
-					.alpha = &blur->alpha,
+					.alpha = &blur_alpha,
 					.filter_mode = WLR_SCALE_FILTER_BILINEAR,
 					.blend_mode = WLR_RENDER_BLEND_MODE_PREMULTIPLIED,
 				},
 				.clip_box = &dst_box,
-				.corners = fx_corner_radii_scale(blur_corners, data->scale),
+				.corners = fx_corner_radii_scale(blur_corners,
+					data->scale * blur_corner_scale),
 				.discard_transparent = false,
 			},
 			.use_optimized_blur = blur->should_only_blur_bottom_layer,

@@ -18,6 +18,11 @@ enum sway_master_position {
 	SWAY_MASTER_CENTER,
 };
 
+enum sway_scrolling_axis {
+	SWAY_SCROLLING_HORIZONTAL = 0,
+	SWAY_SCROLLING_VERTICAL,
+};
+
 struct sway_layout_state {
 	enum sway_layout_mode mode;
 
@@ -33,6 +38,8 @@ struct sway_layout_state {
 	double scrolling_extent;
 	double scrolling_offset;
 	int scrolling_scroll_step;
+	bool scrolling_title_bar_pan;
+	enum sway_scrolling_axis scrolling_axis;
 
 	// Classic layout saved while a master/scrolling workspace is active.
 	enum sway_container_layout classic_layout;
@@ -140,5 +147,15 @@ bool sway_layout_scrolling_center(struct sway_workspace *workspace,
 		struct sway_container *focused);
 void sway_layout_scrolling_reveal(struct sway_workspace *workspace,
 		struct sway_container *focused);
+
+/**
+ * Mouse drop helpers for master and scrolling layouts.
+ */
+bool sway_layout_master_drop(struct sway_workspace *workspace,
+		struct sway_container *container, struct sway_container *target,
+		bool after);
+bool sway_layout_scrolling_drop(struct sway_workspace *workspace,
+		struct sway_container *container, struct sway_container *target,
+		uint32_t edge);
 
 #endif

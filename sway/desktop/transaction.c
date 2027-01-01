@@ -712,6 +712,7 @@ static void arrange_children_scrolling(struct sway_workspace *ws) {
 	double viewport_left = ws->current.x;
 	double viewport_top = ws->current.y;
 	double viewport_right = viewport_left + ws->current.width;
+	double viewport_bottom = viewport_top + ws->current.height;
 	for (int i = 0; i < ws->current.tiling->length; i++) {
 		struct sway_container *child = ws->current.tiling->items[i];
 		int x = round(child->current.x - viewport_left);
@@ -720,7 +721,9 @@ static void arrange_children_scrolling(struct sway_workspace *ws) {
 		int child_height = child->current.height;
 		bool visible = child_width > 0 && child_height > 0 &&
 			child->current.x < viewport_right &&
-			child->current.x + child_width > viewport_left;
+			child->current.x + child_width > viewport_left &&
+			child->current.y < viewport_bottom &&
+			child->current.y + child_height > viewport_top;
 		if (!visible) {
 			blacksway_scene_node_set_enabled(&child->scene_tree->node,
 				false);

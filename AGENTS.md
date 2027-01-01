@@ -118,11 +118,30 @@ Every change must preserve or improve:
     `master_count` tiles are in the master area and the rest form the stack.
     Reset stale row fractions when tiles cross areas or change position, and
     keep transaction scene arrangement aligned with the pending boxes.
-  - Scrolling layout also uses `workspace->tiling` order for columns; each
-    column carries `scrolling_extent` and `workspace->layout_state.scrolling_offset`
-    is kept clamped. Reveal the focused column on focus changes, keep
-    offscreen columns disabled in the transaction scene arrangement, and avoid
-    per-frame allocations in scrolling geometry.
+  - Scrolling layout also uses `workspace->tiling` order for columns/lanes;
+    each column carries `scrolling_extent`, `scrolling_axis` selects horizontal
+    strips or vertical lanes, and `workspace->layout_state.scrolling_offset` is
+    kept clamped. Reveal the focused column on focus changes, keep offscreen
+    columns disabled in both axes in the transaction scene arrangement, and
+    avoid per-frame allocations in scrolling geometry. Multi-window columns
+    use the axis inner layout (vertical rows for horizontal strips, horizontal
+    rows for vertical lanes) or `L_TABBED` for tab groups.
+- **Mouse tiling operations** (`sway/input/seatop_move_tiling.c`,
+  `sway/input/seatop_resize_tiling.c`, `sway/input/seatop_pan_scrolling.c`)
+  - Master/scrolling drop targets are computed from pending tile boxes rather
+    than scene hit-testing so edge auto-scroll stays consistent while the strip
+    moves. Keep drag edge-scroll timers in `wl_event_source` and remove them in
+    the seatop `end` path; never busy-wait or allocate per timer tick.
+  - Resize seatops must route master/scrolling width/row changes through
+    `container_resize_tiled()` so layout-specific fraction/extent logic runs.
+- **Pre-placement window rules** (`sway/commands/window_rule.c`,
+  `sway/criteria.c`, `sway/tree/view.c`)
+  - `window_rule` properties are evaluated before initial placement, in config
+    order with later rules overriding earlier ones; they must not rely on the
+    container already being tiled/floating.
+  - `default_floating yes` must add directly to the floating list rather than
+    splitting a tiling tree first. Floating toggle restores the saved tiling
+    slot/extent for master, dwindle, and scrolling workspaces.
 - **NVIDIA DRM detection** (`sway/nvidia.c`)
   - `sway_renderer_is_nvidia()` checks the renderer DRM fd driver name; keep it
     free of rendering-side effects.
