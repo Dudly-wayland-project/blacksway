@@ -58,6 +58,55 @@ static bool scene_animation_trace_enabled(void) {
 }
 
 static uint32_t next_effect_capture_slot = 2;
+static uint64_t next_effect_capture_use = 1;
+
+static void scene_effect_invalidate_captures(
+		struct blacksway_scene_effect *effect) {
+	for (size_t i = 0; i < BLACKSWAY_SCENE_EFFECT_CAPTURE_CACHE_SLOTS; i++) {
+		effect->capture_caches[i].valid = false;
+	}
+}
+
+static struct fx_renderer *scene_effect_current_renderer(
+		struct blacksway_scene_effect *effect,
+		struct blacksway_scene *scene) {
+	uint64_t renderer_ids[BLACKSWAY_SCENE_EFFECT_CAPTURE_CACHE_SLOTS] = {0};
+	bool any = false;
+	for (size_t i = 0; i < BLACKSWAY_SCENE_EFFECT_CAPTURE_CACHE_SLOTS; i++) {
+		renderer_ids[i] = effect->capture_caches[i].renderer_id;
+		any |= renderer_ids[i] != 0;
+	}
+	if (!any) {
+		return NULL;
+	}
+	struct blacksway_scene_output *scene_output;
+	wl_list_for_each(scene_output, &scene->outputs, link) {
+		struct wlr_renderer *renderer = scene_output->output->renderer;
+		if (!renderer || !wlr_renderer_is_fx(renderer)) {
+			continue;
+		}
+		struct fx_renderer *fxr = fx_get_renderer(renderer);
+		for (size_t i = 0; i < BLACKSWAY_SCENE_EFFECT_CAPTURE_CACHE_SLOTS; i++) {
+			if (renderer_ids[i] == fxr->instance_id) {
+				return fxr;
+			}
+		}
+	}
+	return NULL;
+}
+
+static void scene_effect_release_capture_caches(
+		struct blacksway_scene_effect *effect,
+		struct blacksway_scene *scene) {
+	struct fx_renderer *fxr = scene_effect_current_renderer(effect, scene);
+	if (!fxr) {
+		return;
+	}
+	for (size_t i = 0; i < BLACKSWAY_SCENE_EFFECT_CAPTURE_CACHE_SLOTS; i++) {
+		fx_renderer_release_effect_buffer_slot(fxr,
+			(int)(effect->capture_cache_slot_base + i));
+	}
+}
 
 #define DMABUF_FEEDBACK_DEBOUNCE_FRAMES  30
 #define HIGHLIGHT_DAMAGE_FADEOUT_TIME   250
@@ -397,6 +446,7 @@ void blacksway_scene_node_destroy(struct blacksway_scene_node *node) {
 		if (node->type == BLACKSWAY_SCENE_NODE_EFFECT) {
 			struct blacksway_scene_effect *effect =
 				blacksway_scene_effect_from_node(node);
+			scene_effect_release_capture_caches(effect, scene);
 			struct blacksway_scene_effect_extra *extra, *extra_tmp;
 			wl_list_for_each_safe(extra, extra_tmp,
 					&effect->extra_nodes, link) {
@@ -497,7 +547,8 @@ struct blacksway_scene_effect *blacksway_scene_effect_create(
 	effect->bounds = (struct wlr_box){ .width = width, .height = height };
 	effect->capture_bounds =
 		(struct wlr_box){ .width = width, .height = height };
-	effect->capture_cache_slot = next_effect_capture_slot++;
+	effect->capture_cache_slot_base = next_effect_capture_slot;
+	next_effect_capture_slot += BLACKSWAY_SCENE_EFFECT_CAPTURE_CACHE_SLOTS;
 	wl_list_init(&effect->extra_nodes);
 	return effect;
 }
@@ -1115,7 +1166,7 @@ static void scene_effect_invalidate_capture_ancestors(
 		if (parent->type == BLACKSWAY_SCENE_NODE_EFFECT && parent->enabled) {
 			struct blacksway_scene_effect *effect =
 				blacksway_scene_effect_from_node(parent);
-			effect->capture_cache_valid = false;
+			scene_effect_invalidate_captures(effect);
 		}
 	}
 }
@@ -2238,7 +2289,7 @@ void blacksway_scene_effect_autosize(struct blacksway_scene_effect *effect) {
 	}
 	effect->bounds = all;
 	effect->capture_bounds = captured;
-	effect->capture_cache_valid = false;
+	scene_effect_invalidate_captures(effect);
 	if (pixman_region32_not_empty(&old_region)) {
 		scene_node_update(&effect->tree.node, &old_region);
 	} else {
@@ -2363,7 +2414,7 @@ void blacksway_scene_effect_invalidate(struct blacksway_scene_effect *effect) {
 	if (!effect) {
 		return;
 	}
-	effect->capture_cache_valid = false;
+	scene_effect_invalidate_captures(effect);
 	scene_node_update(&effect->tree.node, NULL);
 }
 
@@ -2387,7 +2438,7 @@ void blacksway_scene_effect_set_animation(struct blacksway_scene_effect *effect,
 		effect->animation = *animation;
 	} else {
 		memset(&effect->animation, 0, sizeof(effect->animation));
-		effect->capture_cache_valid = false;
+		scene_effect_invalidate_captures(effect);
 	}
 	scene_effect_update_extra_skip(effect);
 	if (pixman_region32_not_empty(&old_region)) {
@@ -3134,20 +3185,61 @@ static void scene_render_effect(struct blacksway_scene_node *node,
 	bool capture_cache = anim_active;
 	bool capture_cache_hit = false;
 	struct fx_framebuffer *raw = NULL;
+	struct blacksway_scene_effect_capture_cache *cache = NULL;
 	if (capture_cache) {
+		int cache_index = -1;
+		for (size_t i = 0;
+				i < BLACKSWAY_SCENE_EFFECT_CAPTURE_CACHE_SLOTS; i++) {
+			struct blacksway_scene_effect_capture_cache *candidate =
+				&effect->capture_caches[i];
+			if (candidate->renderer_id == fxr->instance_id &&
+					candidate->width == capture.width &&
+					candidate->height == capture.height &&
+					candidate->buffer_width == buf_w &&
+					candidate->buffer_height == buf_h &&
+					candidate->scale == scale &&
+					candidate->include_mask == capture_include_mask) {
+				cache_index = (int)i;
+				break;
+			}
+		}
+		if (cache_index < 0) {
+			uint64_t oldest = UINT64_MAX;
+			for (size_t i = 0;
+					i < BLACKSWAY_SCENE_EFFECT_CAPTURE_CACHE_SLOTS; i++) {
+				struct blacksway_scene_effect_capture_cache *candidate =
+					&effect->capture_caches[i];
+				if (candidate->renderer_id == 0) {
+					cache_index = (int)i;
+					break;
+				}
+				if (candidate->last_used < oldest) {
+					oldest = candidate->last_used;
+					cache_index = (int)i;
+				}
+			}
+			cache = &effect->capture_caches[cache_index];
+			if (cache->renderer_id == fxr->instance_id) {
+				fx_renderer_release_effect_buffer_slot(fxr,
+					(int)(effect->capture_cache_slot_base +
+						cache_index));
+			}
+			memset(cache, 0, sizeof(*cache));
+			cache->renderer_id = fxr->instance_id;
+			cache->width = capture.width;
+			cache->height = capture.height;
+			cache->buffer_width = buf_w;
+			cache->buffer_height = buf_h;
+			cache->scale = scale;
+			cache->include_mask = capture_include_mask;
+		}
+		cache = &effect->capture_caches[cache_index];
+		cache->last_used = next_effect_capture_use++;
 		raw = fx_renderer_get_effect_buffer_slot(fxr,
 			data->output->output->allocator, buf_w, buf_h,
-			(int)effect->capture_cache_slot);
+			(int)(effect->capture_cache_slot_base + cache_index));
 		if (raw) {
-			capture_cache_hit = effect->capture_cache_valid &&
-				effect->capture_cache_renderer_id == fxr->instance_id &&
-				effect->capture_cache_fb == raw &&
-				effect->capture_cache_width == capture.width &&
-				effect->capture_cache_height == capture.height &&
-				effect->capture_cache_buffer_width == buf_w &&
-				effect->capture_cache_buffer_height == buf_h &&
-				effect->capture_cache_scale == scale &&
-				effect->capture_cache_include_mask == capture_include_mask;
+			capture_cache_hit = cache->valid && cache->fb == raw;
 		}
 	} else {
 		raw = fx_renderer_get_effect_buffer_slot(fxr,
@@ -3163,8 +3255,8 @@ static void scene_render_effect(struct blacksway_scene_node *node,
 			(capture_cache_hit ? "hit" : "miss"));
 	}
 	if (!raw) {
-		if (capture_cache) {
-			effect->capture_cache_valid = false;
+		if (capture_cache && cache) {
+			cache->valid = false;
 		}
 		scene_render_effect_direct_all(effect, entry, data, include_mask,
 			true);
@@ -3220,16 +3312,9 @@ static void scene_render_effect(struct blacksway_scene_node *node,
 		fx_framebuffer_bind(saved_buffer);
 		glViewport(0, 0, parent_w, parent_h);
 
-		if (capture_cache) {
-			effect->capture_cache_valid = true;
-			effect->capture_cache_fb = raw;
-			effect->capture_cache_renderer_id = fxr->instance_id;
-			effect->capture_cache_width = capture.width;
-			effect->capture_cache_height = capture.height;
-			effect->capture_cache_buffer_width = buf_w;
-			effect->capture_cache_buffer_height = buf_h;
-			effect->capture_cache_scale = scale;
-			effect->capture_cache_include_mask = capture_include_mask;
+		if (capture_cache && cache) {
+			cache->valid = true;
+			cache->fb = raw;
 		}
 	}
 

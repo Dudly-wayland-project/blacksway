@@ -272,6 +272,24 @@ struct fx_framebuffer *fx_renderer_get_effect_buffer(struct fx_renderer *rendere
 	return fx_renderer_get_effect_buffer_slot(renderer, allocator, width, height, 0);
 }
 
+void fx_renderer_release_effect_buffer_slot(struct fx_renderer *renderer,
+		int slot) {
+	if (!renderer) {
+		return;
+	}
+	struct fx_effect_buffer *entry, *tmp;
+	wl_list_for_each_safe(entry, tmp, &renderer->effect_buffers, link) {
+		if (entry->slot != slot) {
+			continue;
+		}
+		wl_list_remove(&entry->link);
+		if (entry->fb) {
+			wlr_buffer_drop(entry->fb->buffer);
+		}
+		free(entry);
+	}
+}
+
 void fx_renderer_effect_buffers_destroy(struct fx_renderer *renderer) {
 	struct fx_effect_buffer *entry, *tmp;
 	wl_list_for_each_safe(entry, tmp, &renderer->effect_buffers, link) {

@@ -174,6 +174,19 @@ struct blacksway_scene_effect_extra {
 	struct wl_listener node_destroy;
 };
 
+#define BLACKSWAY_SCENE_EFFECT_CAPTURE_CACHE_SLOTS 4
+
+struct blacksway_scene_effect_capture_cache {
+	struct fx_framebuffer *fb;
+	uint64_t renderer_id;
+	uint64_t last_used;
+	int width, height;
+	int buffer_width, buffer_height;
+	double scale;
+	uint32_t include_mask;
+	bool valid;
+};
+
 struct blacksway_scene_effect {
 	struct blacksway_scene_tree tree;
 	int width, height;
@@ -184,15 +197,11 @@ struct blacksway_scene_effect {
 	struct wlr_box capture_bounds; // included children, effect-local coords
 	struct wl_list extra_nodes; // blacksway_scene_effect_extra.link
 
-	// Cached untransformed capture used while geometry is animating.
-	uint32_t capture_cache_slot;
-	bool capture_cache_valid;
-	struct fx_framebuffer *capture_cache_fb;
-	uint64_t capture_cache_renderer_id;
-	int capture_cache_width, capture_cache_height;
-	int capture_cache_buffer_width, capture_cache_buffer_height;
-	double capture_cache_scale;
-	uint32_t capture_cache_include_mask;
+	// Cached untransformed captures used while geometry is animating. One
+	// entry handles each active output scale without thrashing the others.
+	uint32_t capture_cache_slot_base;
+	struct blacksway_scene_effect_capture_cache
+		capture_caches[BLACKSWAY_SCENE_EFFECT_CAPTURE_CACHE_SLOTS];
 };
 
 /** The root scene-graph node. */

@@ -36,6 +36,8 @@ struct fx_framebuffer *fx_renderer_get_effect_buffer(struct fx_renderer *rendere
 struct fx_framebuffer *fx_renderer_get_effect_buffer_slot(struct fx_renderer *renderer,
 		struct wlr_allocator *allocator, int width, int height, int slot);
 void fx_renderer_effect_buffers_destroy(struct fx_renderer *renderer);
+void fx_renderer_release_effect_buffer_slot(struct fx_renderer *renderer,
+	int slot);
 
 ///
 /// fx_framebuffer
