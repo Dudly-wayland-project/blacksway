@@ -76,9 +76,10 @@ must be separated by one space. For example:
 	served by setting an integer scale factor and adjusting the font size of
 	your applications to taste. Xwayland clients are exposed at the output's
 	native pixel resolution and scaled back to layout units, so they render
-	sharply; their own toolkit must apply interface scaling to avoid appearing
-	small. A fractional scale may be slightly adjusted to match requirements
-	of the protocol.
+	sharply, and DPI/interface scaling is advertised through XSETTINGS. A
+	window spanning outputs with different scale factors uses one scale and
+	can appear soft on the other output. A fractional scale may be slightly
+	adjusted to match requirements of the protocol.
 
 *output* <name> scale_filter linear|nearest|smart
 	Indicates how to scale application buffers that are rendered at a scale

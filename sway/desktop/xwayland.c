@@ -1051,6 +1051,7 @@ void handle_xwayland_ready(struct wl_listener *listener, void *data) {
 	}
 
 	xcb_disconnect(xcb_conn);
+	sway_xwayland_xsettings_init();
 }
 
 void sway_xwayland_layout_changed(void) {
@@ -1099,4 +1100,5 @@ void sway_xwayland_layout_changed(void) {
 			(int)round(sway_xwayland_to_layout_x(&region, xsurface->x)),
 			(int)round(sway_xwayland_to_layout_y(&region, xsurface->y)));
 	}
+	sway_xwayland_xsettings_update();
 }

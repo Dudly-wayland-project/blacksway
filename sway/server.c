@@ -829,6 +829,7 @@ void server_fini(struct sway_server *server) {
 		wl_list_remove(&server->xwayland_ready.link);
 		wlr_xwayland_destroy(server->xwayland.wlr_xwayland);
 	}
+	sway_xwayland_xsettings_fini();
 	sway_xwayland_outputs_fini();
 #endif
 	sway_dmabuf_implicit_barrier_fini();

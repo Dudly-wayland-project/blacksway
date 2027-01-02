@@ -3,8 +3,7 @@
 
 #include <stdbool.h>
 #include <wayland-server-core.h>
-
-struct wlr_box;
+#include <wlr/util/box.h>
 
 /*
  * Per-output conversion between sway layout coordinates and the native pixel
@@ -45,5 +44,9 @@ void sway_xwayland_outputs_update(void);
 int sway_xwayland_filter_global(const struct wl_client *client,
 	const struct wl_global *global);
 void sway_xwayland_layout_changed(void);
+
+void sway_xwayland_xsettings_init(void);
+void sway_xwayland_xsettings_update(void);
+void sway_xwayland_xsettings_fini(void);
 
 #endif

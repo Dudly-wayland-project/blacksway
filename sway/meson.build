@@ -296,7 +296,9 @@ sway_deps = [
 if wlroots_features['xwayland']
 	sway_sources += [
 		'desktop/xwayland.c',
+		'desktop/xwayland_geometry.c',
 		'desktop/xwayland_scale.c',
+		'desktop/xwayland_xsettings.c',
 	]
 endif
 

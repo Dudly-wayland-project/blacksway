@@ -3,6 +3,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <xcb/xcb.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_xdg_output_v1.h>
@@ -13,6 +14,7 @@
 #include "sway/server.h"
 #include "sway/tree/root.h"
 #include "sway/xwayland_scale.h"
+#include "sway/xwayland_xsettings.h"
 #include "xdg-output-unstable-v1-protocol.h"
 
 static int scaled(double value) {
@@ -157,60 +159,6 @@ struct sway_xwayland_region sway_xwayland_region_at_x(int x, int y) {
 	struct sway_xwayland_region region;
 	region_for_output(output, &extents, position_scale, &region);
 	return region;
-}
-
-int sway_xwayland_to_x_x(const struct sway_xwayland_region *region,
-		double lx) {
-	return region->x.x + scaled((lx - region->layout.x) * region->scale);
-}
-
-int sway_xwayland_to_x_y(const struct sway_xwayland_region *region,
-		double ly) {
-	return region->x.y + scaled((ly - region->layout.y) * region->scale);
-}
-
-int sway_xwayland_to_x_width(const struct sway_xwayland_region *region,
-		double width) {
-	if (region->layout.width > 0 &&
-			width == region->layout.width) {
-		return region->x.width;
-	}
-	return scaled(width * region->scale);
-}
-
-int sway_xwayland_to_x_height(const struct sway_xwayland_region *region,
-		double height) {
-	if (region->layout.height > 0 &&
-			height == region->layout.height) {
-		return region->x.height;
-	}
-	return scaled(height * region->scale);
-}
-
-double sway_xwayland_to_layout_x(const struct sway_xwayland_region *region,
-		int x) {
-	return region->layout.x + (x - region->x.x) / region->scale;
-}
-
-double sway_xwayland_to_layout_y(const struct sway_xwayland_region *region,
-		int y) {
-	return region->layout.y + (y - region->x.y) / region->scale;
-}
-
-int sway_xwayland_to_layout_width(const struct sway_xwayland_region *region,
-		int width) {
-	if (region->x.width > 0 && width == region->x.width) {
-		return region->layout.width;
-	}
-	return scaled(width / region->scale);
-}
-
-int sway_xwayland_to_layout_height(const struct sway_xwayland_region *region,
-		int height) {
-	if (region->x.height > 0 && height == region->x.height) {
-		return region->layout.height;
-	}
-	return scaled(height / region->scale);
 }
 
 /* ---- Xwayland-only xdg-output manager ------------------------------- */
@@ -418,4 +366,123 @@ int sway_xwayland_filter_global(const struct wl_client *client,
 		return -1;
 	}
 	return 0;
+}
+/* ---- XSETTINGS DPI and interface scaling ----------------------------- */
+
+static struct {
+	xcb_connection_t *connection;
+	xcb_window_t window;
+	xcb_atom_t selection_atom;
+	xcb_atom_t settings_atom;
+	xcb_atom_t manager_atom;
+	uint32_t serial;
+	double scale;
+	bool initialized;
+} xsettings;
+
+static xcb_atom_t xsettings_intern_atom(xcb_connection_t *connection,
+		const char *name) {
+	xcb_intern_atom_reply_t *reply = xcb_intern_atom_reply(connection,
+		xcb_intern_atom(connection, 0, (uint16_t)strlen(name), name), NULL);
+	if (!reply) {
+		return XCB_ATOM_NONE;
+	}
+	xcb_atom_t atom = reply->atom;
+	free(reply);
+	return atom;
+}
+
+static void xsettings_publish(double scale) {
+	if (!xsettings.initialized || !xsettings.connection ||
+			xcb_connection_has_error(xsettings.connection)) {
+		return;
+	}
+	double effective = scale > 1.0 ? scale : 1.0;
+	if (xsettings.serial != 0 && xsettings.scale == effective) {
+		return;
+	}
+	xsettings.scale = effective;
+	uint32_t serial = ++xsettings.serial;
+	uint8_t data[224];
+	size_t size = sway_xwayland_xsettings_encode(data, sizeof(data),
+		serial, effective);
+	if (size == 0) {
+		return;
+	}
+	xcb_change_property(xsettings.connection, XCB_PROP_MODE_REPLACE,
+		xsettings.window, xsettings.settings_atom,
+		xsettings.settings_atom, 8, (uint32_t)size, data);
+	xcb_flush(xsettings.connection);
+}
+
+void sway_xwayland_xsettings_init(void) {
+	if (xsettings.initialized || !server.xwayland.wlr_xwayland) {
+		return;
+	}
+	xcb_connection_t *connection =
+		wlr_xwayland_get_xwm_connection(server.xwayland.wlr_xwayland);
+	if (!connection) {
+		return;
+	}
+	xcb_screen_iterator_t screens =
+		xcb_setup_roots_iterator(xcb_get_setup(connection));
+	if (screens.rem == 0) {
+		return;
+	}
+	xcb_atom_t selection_atom =
+		xsettings_intern_atom(connection, "_XSETTINGS_S0");
+	xcb_atom_t settings_atom =
+		xsettings_intern_atom(connection, "_XSETTINGS_SETTINGS");
+	xcb_atom_t manager_atom =
+		xsettings_intern_atom(connection, "MANAGER");
+	if (selection_atom == XCB_ATOM_NONE ||
+			settings_atom == XCB_ATOM_NONE ||
+			manager_atom == XCB_ATOM_NONE) {
+		sway_log(SWAY_DEBUG, "XSETTINGS atoms unavailable");
+		return;
+	}
+	xcb_window_t window = xcb_generate_id(connection);
+	xcb_create_window(connection, 0, window, screens.data->root,
+		-1, -1, 1, 1, 0, XCB_WINDOW_CLASS_INPUT_ONLY,
+		XCB_COPY_FROM_PARENT, 0, NULL);
+	xsettings.connection = connection;
+	xsettings.window = window;
+	xsettings.selection_atom = selection_atom;
+	xsettings.settings_atom = settings_atom;
+	xsettings.manager_atom = manager_atom;
+	xsettings.serial = 0;
+	xsettings.scale = 0.0;
+	xsettings.initialized = true;
+
+	struct wlr_box extents = {0};
+	double position_scale = 1.0;
+	layout_space_context(&extents, &position_scale);
+	xsettings_publish(position_scale);
+	xcb_set_selection_owner(connection, window, selection_atom,
+		XCB_CURRENT_TIME);
+	xcb_client_message_event_t manager = {0};
+	manager.response_type = XCB_CLIENT_MESSAGE;
+	manager.format = 32;
+	manager.window = screens.data->root;
+	manager.type = manager_atom;
+	manager.data.data32[0] = XCB_CURRENT_TIME;
+	manager.data.data32[1] = selection_atom;
+	manager.data.data32[2] = window;
+	xcb_send_event(connection, 0, screens.data->root,
+		XCB_EVENT_MASK_STRUCTURE_NOTIFY, (const char *)&manager);
+	xcb_flush(connection);
+}
+
+void sway_xwayland_xsettings_update(void) {
+	if (!xsettings.initialized) {
+		return;
+	}
+	struct wlr_box extents = {0};
+	double position_scale = 1.0;
+	layout_space_context(&extents, &position_scale);
+	xsettings_publish(position_scale);
+}
+
+void sway_xwayland_xsettings_fini(void) {
+	memset(&xsettings, 0, sizeof(xsettings));
 }
