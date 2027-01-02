@@ -2540,11 +2540,16 @@ void blacksway_scene_effect_set_animation(struct blacksway_scene_effect *effect,
 			ex + old_box.x, ey + old_box.y,
 			old_box.width, old_box.height);
 	}
+	bool was_active = effect->animation.active;
 	if (animation && animation->active) {
 		effect->animation = *animation;
 	} else {
 		memset(&effect->animation, 0, sizeof(effect->animation));
 		scene_effect_invalidate_captures(effect);
+		if (was_active) {
+			scene_effect_release_capture_caches(effect,
+				scene_node_get_root(&effect->tree.node));
+		}
 	}
 	scene_effect_update_extra_skip(effect);
 	if (pixman_region32_not_empty(&old_region)) {
