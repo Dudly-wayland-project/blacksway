@@ -157,6 +157,11 @@ struct sway_xwayland_view {
 	struct wl_list link; // sway_xwayland.views
 	double scale;
 
+	bool configured_valid;
+	int configured_x, configured_y;
+	int configured_width, configured_height;
+	double configured_scale;
+
 	struct blacksway_scene_tree *surface_tree;
 
 	struct blacksway_scene_surface *image_capture_scene_surface;

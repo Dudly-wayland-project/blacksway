@@ -260,17 +260,31 @@ static void xwayland_view_apply_scale(struct sway_xwayland_view *xwayland_view,
 }
 
 static void xwayland_configure_view(struct sway_xwayland_view *xwayland_view,
-		double lx, double ly, int width, int height) {
+		double lx, double ly, int width, int height, bool force) {
 	struct wlr_xwayland_surface *xsurface =
 		xwayland_view->view.wlr_xwayland_surface;
 	struct sway_xwayland_region region =
 		sway_xwayland_region_at_layout(lx, ly);
+	int x = sway_xwayland_to_x_x(&region, lx);
+	int y = sway_xwayland_to_x_y(&region, ly);
+	int w = sway_xwayland_to_x_width(&region, width);
+	int h = sway_xwayland_to_x_height(&region, height);
+	if (!force && xwayland_view->configured_valid &&
+			xwayland_view->configured_x == x &&
+			xwayland_view->configured_y == y &&
+			xwayland_view->configured_width == w &&
+			xwayland_view->configured_height == h &&
+			xwayland_view->configured_scale == region.scale) {
+		return;
+	}
 	xwayland_view_apply_scale(xwayland_view, region.scale);
-	wlr_xwayland_surface_configure(xsurface,
-		sway_xwayland_to_x_x(&region, lx),
-		sway_xwayland_to_x_y(&region, ly),
-		sway_xwayland_to_x_width(&region, width),
-		sway_xwayland_to_x_height(&region, height));
+	wlr_xwayland_surface_configure(xsurface, x, y, w, h);
+	xwayland_view->configured_valid = true;
+	xwayland_view->configured_x = x;
+	xwayland_view->configured_y = y;
+	xwayland_view->configured_width = w;
+	xwayland_view->configured_height = h;
+	xwayland_view->configured_scale = region.scale;
 }
 
 static const char *get_string_prop(struct sway_view *view, enum sway_view_prop prop) {
@@ -319,7 +333,7 @@ static uint32_t configure(struct sway_view *view, double lx, double ly, int widt
 	if (xwayland_view == NULL) {
 		return 0;
 	}
-	xwayland_configure_view(xwayland_view, lx, ly, width, height);
+	xwayland_configure_view(xwayland_view, lx, ly, width, height, true);
 
 	// xwayland doesn't give us a serial for the configure
 	return 0;
@@ -572,6 +586,8 @@ static void handle_unmap(struct wl_listener *listener, void *data) {
 		return;
 	}
 
+	xwayland_view->configured_valid = false;
+
 	wl_list_remove(&xwayland_view->commit.link);
 	wl_list_remove(&xwayland_view->surface_tree_destroy.link);
 
@@ -597,6 +613,7 @@ static void handle_map(struct wl_listener *listener, void *data) {
 		wl_container_of(listener, xwayland_view, map);
 	struct sway_view *view = &xwayland_view->view;
 	struct wlr_xwayland_surface *xsurface = view->wlr_xwayland_surface;
+	xwayland_view->configured_valid = false;
 	struct sway_xwayland_region region =
 		sway_xwayland_region_at_x(xsurface->x, xsurface->y);
 	xwayland_view_apply_scale(xwayland_view, region.scale);
@@ -1035,6 +1052,7 @@ void handle_xwayland_ready(struct wl_listener *listener, void *data) {
 
 	xcb_disconnect(xcb_conn);
 }
+
 void sway_xwayland_layout_changed(void) {
 	if (!server.xwayland.wlr_xwayland) {
 		return;
@@ -1046,22 +1064,23 @@ void sway_xwayland_layout_changed(void) {
 			continue;
 		}
 		struct sway_container *con = view->container;
-		struct sway_xwayland_region region =
-			sway_xwayland_region_at_layout(
-				con->current.content_x, con->current.content_y);
-		xwayland_view_apply_scale(xwayland_view, region.scale);
-		if (view->wlr_xwayland_surface) {
-			wlr_xwayland_surface_configure(
-				view->wlr_xwayland_surface,
-				sway_xwayland_to_x_x(&region,
-					con->current.content_x),
-				sway_xwayland_to_x_y(&region,
-					con->current.content_y),
-				sway_xwayland_to_x_width(&region,
-					con->current.content_width),
-				sway_xwayland_to_x_height(&region,
-					con->current.content_height));
+		if (!view->wlr_xwayland_surface) {
+			continue;
 		}
+		// arrange_root() updates pending state before the transaction commits;
+		// publish the pending layout so we do not send a stale configure.
+		double lx = con->pending.content_x;
+		double ly = con->pending.content_y;
+		int width = con->pending.content_width;
+		int height = con->pending.content_height;
+		if (width <= 0 || height <= 0) {
+			lx = con->current.content_x;
+			ly = con->current.content_y;
+			width = con->current.content_width;
+			height = con->current.content_height;
+		}
+		xwayland_configure_view(xwayland_view, lx, ly, width, height,
+			false);
 	}
 	struct sway_xwayland_unmanaged *unmanaged;
 	wl_list_for_each(unmanaged, &server.xwayland.unmanaged, link) {
