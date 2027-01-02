@@ -11,7 +11,6 @@
 struct sway_background_effect {
 	struct wl_resource *resource;
 	struct wlr_surface *surface;
-	struct wl_listener surface_destroy;
 	struct wl_listener surface_commit;
 	struct wlr_addon addon;
 	pixman_region32_t pending;
@@ -34,31 +33,33 @@ static void background_effect_update_layer(struct wlr_surface *surface) {
 	layer_configure_surface_effects(layer_surface->data, NULL);
 }
 
-static void background_effect_addon_destroy(struct wlr_addon *addon) {
-	struct sway_background_effect *effect =
-		wl_container_of(addon, effect, addon);
-	wl_list_remove(&effect->surface_destroy.link);
+static void background_effect_destroy(struct sway_background_effect *effect,
+		bool finish_addon) {
 	wl_list_remove(&effect->surface_commit.link);
 	if (effect->resource) {
 		wl_resource_set_user_data(effect->resource, NULL);
+		effect->resource = NULL;
+	}
+	if (finish_addon) {
+		wlr_addon_finish(&effect->addon);
 	}
 	pixman_region32_fini(&effect->pending);
 	pixman_region32_fini(&effect->current);
 	free(effect);
 }
 
+static void background_effect_addon_destroy(struct wlr_addon *addon) {
+	struct sway_background_effect *effect =
+		wl_container_of(addon, effect, addon);
+	// wlr_addon_set_finish() requires the addon to remove itself from the set.
+	wlr_addon_finish(addon);
+	background_effect_destroy(effect, false);
+}
+
 static const struct wlr_addon_interface background_effect_addon_impl = {
 	.name = "sway_background_effect_v1",
 	.destroy = background_effect_addon_destroy,
 };
-
-static void background_effect_handle_surface_destroy(
-		struct wl_listener *listener, void *data) {
-	struct sway_background_effect *effect =
-		wl_container_of(listener, effect, surface_destroy);
-	effect->surface = NULL;
-	wlr_addon_finish(&effect->addon);
-}
 
 static void background_effect_handle_surface_commit(
 		struct wl_listener *listener, void *data) {
@@ -76,11 +77,8 @@ static void background_effect_handle_resource_destroy(
 	if (!effect) {
 		return;
 	}
-	effect->resource = NULL;
 	struct wlr_surface *surface = effect->surface;
-	if (surface) {
-		wlr_addon_finish(&effect->addon);
-	}
+	background_effect_destroy(effect, true);
 	background_effect_update_layer(surface);
 }
 
@@ -154,9 +152,6 @@ static void background_effect_manager_handle_get(struct wl_client *client,
 		background_effect_handle_resource_destroy);
 	wlr_addon_init(&effect->addon, &surface->addons,
 		&background_effect_addon_key, &background_effect_addon_impl);
-	effect->surface_destroy.notify =
-		background_effect_handle_surface_destroy;
-	wl_signal_add(&surface->events.destroy, &effect->surface_destroy);
 	effect->surface_commit.notify =
 		background_effect_handle_surface_commit;
 	wl_signal_add(&surface->events.commit, &effect->surface_commit);
