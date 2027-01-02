@@ -423,7 +423,9 @@ set|plus|minus|toggle <amount>
 *reload*
 	Reloads the sway config file and applies any changes. The config file is
 	located at path specified by the command line arguments when started,
-	otherwise according to the priority stated in *sway*(1).
+	otherwise according to the priority stated in *sway*(1). The active config
+	file and its loaded includes are also watched and reloaded automatically
+	when they change.
 
 *rename* workspace [<old_name>] to <new_name>
 	Rename either <old_name> or the focused workspace to the <new_name>

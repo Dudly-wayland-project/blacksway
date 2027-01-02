@@ -64,6 +64,12 @@ copy this to *~/.config/sway/config* and edit it from there.
 
 For information on the config file format, see *sway*(5).
 
+While running, sway watches the active configuration file and its loaded
+includes for changes and automatically reloads the configuration after edits
+are saved. Atomic replacement of config files is supported. A changed config is
+validated before it is applied; if validation fails, the error is logged and
+the current configuration stays active.
+
 # IPC COMMANDS
 
 Though *swaymsg*(1) is generally preferred, you may run *sway* _command_ to

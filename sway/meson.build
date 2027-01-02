@@ -3,6 +3,7 @@ sway_sources = files(
 	'commands.c',
 	'fx.c',
 	'config.c',
+	'config_watcher.c',
 	'criteria.c',
 	'decoration.c',
 	'drm_policy.c',

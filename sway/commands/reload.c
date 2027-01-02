@@ -1,6 +1,7 @@
 #include <string.h>
 #include "sway/commands.h"
 #include "sway/config.h"
+#include "sway/config_watcher.h"
 #include "sway/ipc-server.h"
 #include "sway/server.h"
 #include "sway/tree/arrange.h"
@@ -8,11 +9,14 @@
 #include "list.h"
 #include "log.h"
 
+static struct wl_event_source *reload_idle;
+
 static void title_bar_update_iterator(struct sway_container *con, void *data) {
 	container_update_title_bar(con);
 }
 
 static void do_reload(void *data) {
+	reload_idle = NULL;
 	// store bar ids to check against new bars for barconfig_update events
 	list_t *bar_ids = create_list();
 	for (int i = 0; i < config->bars->length; ++i) {
@@ -30,6 +34,8 @@ static void do_reload(void *data) {
 		list_free_items_and_destroy(bar_ids);
 		return;
 	}
+
+	sway_config_watcher_refresh();
 
 	ipc_event_workspace(NULL, NULL, "reload");
 
@@ -51,10 +57,9 @@ static void do_reload(void *data) {
 	arrange_root();
 }
 
-struct cmd_results *cmd_reload(int argc, char **argv) {
-	struct cmd_results *error = NULL;
-	if ((error = checkarg(argc, "reload", EXPECTED_EQUAL_TO, 0))) {
-		return error;
+bool sway_config_reload_request(void) {
+	if (reload_idle) {
+		return true;
 	}
 
 	const char *path = NULL;
@@ -63,12 +68,28 @@ struct cmd_results *cmd_reload(int argc, char **argv) {
 	}
 
 	if (!load_main_config(path, true, true)) {
-		return cmd_results_new(CMD_FAILURE, "Error(s) reloading config.");
+		return false;
 	}
 
 	// The reload command frees a lot of stuff, so to avoid use-after-frees
 	// we schedule the reload to happen using an idle event.
-	wl_event_loop_add_idle(server.wl_event_loop, do_reload, NULL);
+	reload_idle = wl_event_loop_add_idle(server.wl_event_loop, do_reload, NULL);
+	if (!reload_idle) {
+		sway_log(SWAY_ERROR, "Unable to schedule config reload");
+		return false;
+	}
+	return true;
+}
+
+struct cmd_results *cmd_reload(int argc, char **argv) {
+	struct cmd_results *error = NULL;
+	if ((error = checkarg(argc, "reload", EXPECTED_EQUAL_TO, 0))) {
+		return error;
+	}
+
+	if (!sway_config_reload_request()) {
+		return cmd_results_new(CMD_FAILURE, "Error(s) reloading config.");
+	}
 
 	return cmd_results_new(CMD_SUCCESS, NULL);
 }

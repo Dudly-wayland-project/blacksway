@@ -16,6 +16,7 @@
 #include <wlr/version.h>
 #include "sway/commands.h"
 #include "sway/config.h"
+#include "sway/config_watcher.h"
 #include "sway/server.h"
 #include "sway/swaynag.h"
 #include "sway/desktop/transaction.h"
@@ -393,11 +394,16 @@ int main(int argc, char **argv) {
 		swaynag_show(&nag_gpu);
 	}
 
+	if (!sway_config_watcher_init()) {
+		sway_log(SWAY_ERROR, "Automatic config reload is unavailable");
+	}
+
 	server_run(&server);
 
 shutdown:
 	sway_log(SWAY_INFO, "Shutting down sway");
 
+	sway_config_watcher_fini();
 	server_fini(&server);
 	root_destroy(root);
 	root = NULL;
