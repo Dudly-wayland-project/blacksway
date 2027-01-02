@@ -78,9 +78,13 @@ static void layer_parse_criteria(struct sway_layer_surface *surface) {
 				ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM) {
 		return;
 	}
-	struct layer_criteria *criteria = layer_criteria_for_namespace(
-		surface->layer_surface->namespace);
-	layer_apply_criteria(surface, criteria);
+	struct layer_criteria criteria;
+	if (layer_criteria_for_namespace(surface->layer_surface->namespace,
+			&criteria)) {
+		layer_apply_criteria(surface, &criteria);
+	} else {
+		layer_apply_criteria(surface, NULL);
+	}
 }
 
 static void layer_mark_blur_dirty(struct sway_layer_surface *surface) {

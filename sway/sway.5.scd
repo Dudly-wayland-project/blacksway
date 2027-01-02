@@ -988,8 +988,10 @@ The default colors are:
 *layer_effects* <layer-namespace> <effects>
 	Applies visual effects to layer-shell surfaces matching _layer-namespace_.
 	At least one effect must be provided. The namespace can be obtained from
-	*swaymsg -t get_outputs*. Surfaces in the _background_ layer cannot use
-	these effects.
+	*swaymsg -t get_outputs*. _layer-namespace_ accepts shell-style wildcards
+	such as * and ?. Multiple matching rules are applied in configuration
+	order; a later rule only overrides the effects it specifies. Surfaces in
+	the _background_ layer cannot use these effects.
 
 	Effects:
 	- *blur* <enable|disable>

@@ -1,5 +1,6 @@
 #include <ctype.h>
 #include <errno.h>
+#include <fnmatch.h>
 #include <stdlib.h>
 #include <string.h>
 #include "list.h"
@@ -11,6 +12,15 @@
 #include "util.h"
 
 #define LAYER_CRITERIA_MAX_CORNER_RADIUS 500
+
+enum layer_criteria_field {
+	LAYER_CRITERIA_CORNER_RADIUS = 1u << 0,
+	LAYER_CRITERIA_BLUR = 1u << 1,
+	LAYER_CRITERIA_BLUR_XRAY = 1u << 2,
+	LAYER_CRITERIA_BLUR_IGNORE_TRANSPARENT = 1u << 3,
+	LAYER_CRITERIA_SHADOWS = 1u << 4,
+	LAYER_CRITERIA_ALL = (1u << 5) - 1,
+};
 
 static struct layer_criteria *layer_criteria_for_namespace_private(
 		const char *namespace, int *index) {
@@ -34,6 +44,7 @@ static void init_criteria_effects(struct layer_criteria *criteria) {
 	criteria->blur_xray = false;
 	criteria->blur_ignore_transparent = false;
 	criteria->shadow_enabled = false;
+	criteria->specified = 0;
 }
 
 static void copy_criteria_effects(struct layer_criteria *dst,
@@ -43,6 +54,27 @@ static void copy_criteria_effects(struct layer_criteria *dst,
 	dst->blur_xray = src->blur_xray;
 	dst->blur_ignore_transparent = src->blur_ignore_transparent;
 	dst->shadow_enabled = src->shadow_enabled;
+	dst->specified = src->specified;
+}
+
+static void merge_criteria_effects(struct layer_criteria *dst,
+		const struct layer_criteria *src) {
+	if (src->specified & LAYER_CRITERIA_CORNER_RADIUS) {
+		dst->corner_radius = src->corner_radius;
+	}
+	if (src->specified & LAYER_CRITERIA_BLUR) {
+		dst->blur_enabled = src->blur_enabled;
+	}
+	if (src->specified & LAYER_CRITERIA_BLUR_XRAY) {
+		dst->blur_xray = src->blur_xray;
+	}
+	if (src->specified & LAYER_CRITERIA_BLUR_IGNORE_TRANSPARENT) {
+		dst->blur_ignore_transparent = src->blur_ignore_transparent;
+	}
+	if (src->specified & LAYER_CRITERIA_SHADOWS) {
+		dst->shadow_enabled = src->shadow_enabled;
+	}
+	dst->specified |= src->specified;
 }
 
 static bool parse_bool_arg(int argc, char **argv, const char *effect,
@@ -113,21 +145,38 @@ static bool layer_criteria_parse(struct layer_criteria *criteria,
 
 		if (strcmp(argv[0], "reset") == 0) {
 			init_criteria_effects(criteria);
+			criteria->specified = LAYER_CRITERIA_ALL;
 		} else if (strcmp(argv[0], "blur") == 0) {
 			ok = parse_bool_arg(argc, argv, "blur",
 				criteria->blur_enabled, &criteria->blur_enabled);
+			if (ok) {
+				criteria->specified |= LAYER_CRITERIA_BLUR;
+			}
 		} else if (strcmp(argv[0], "blur_xray") == 0) {
 			ok = parse_bool_arg(argc, argv, "blur_xray",
 				criteria->blur_xray, &criteria->blur_xray);
+			if (ok) {
+				criteria->specified |= LAYER_CRITERIA_BLUR_XRAY;
+			}
 		} else if (strcmp(argv[0], "blur_ignore_transparent") == 0) {
 			ok = parse_bool_arg(argc, argv, "blur_ignore_transparent",
 				criteria->blur_ignore_transparent,
 				&criteria->blur_ignore_transparent);
+			if (ok) {
+				criteria->specified |=
+					LAYER_CRITERIA_BLUR_IGNORE_TRANSPARENT;
+			}
 		} else if (strcmp(argv[0], "shadows") == 0) {
 			ok = parse_bool_arg(argc, argv, "shadows",
 				criteria->shadow_enabled, &criteria->shadow_enabled);
+			if (ok) {
+				criteria->specified |= LAYER_CRITERIA_SHADOWS;
+			}
 		} else if (strcmp(argv[0], "corner_radius") == 0) {
 			ok = parse_radius_arg(argc, argv, &criteria->corner_radius);
+			if (ok) {
+				criteria->specified |= LAYER_CRITERIA_CORNER_RADIUS;
+			}
 		} else {
 			sway_log(SWAY_ERROR, "Invalid layer_effects effect! Got \"%s\"",
 				cmd);
@@ -179,9 +228,23 @@ struct layer_criteria *layer_criteria_add(const char *namespace,
 	return criteria;
 }
 
-struct layer_criteria *layer_criteria_for_namespace(const char *namespace) {
-	int index;
-	return layer_criteria_for_namespace_private(namespace, &index);
+bool layer_criteria_for_namespace(const char *namespace,
+		struct layer_criteria *out) {
+	init_criteria_effects(out);
+	bool matched = false;
+	if (!config->layer_criteria) {
+		return false;
+	}
+	for (int i = 0; i < config->layer_criteria->length; ++i) {
+		struct layer_criteria *criteria =
+			config->layer_criteria->items[i];
+		if (fnmatch(criteria->namespace, namespace, 0) != 0) {
+			continue;
+		}
+		merge_criteria_effects(out, criteria);
+		matched = true;
+	}
+	return matched;
 }
 
 void layer_criteria_destroy(struct layer_criteria *criteria) {

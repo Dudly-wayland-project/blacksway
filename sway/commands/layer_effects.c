@@ -49,9 +49,17 @@ struct cmd_results *cmd_layer_effects(int argc, char **argv) {
 				if (!surface || !surface->layer_surface) {
 					continue;
 				}
-				if (strcmp(surface->layer_surface->namespace,
-						criteria->namespace) == 0) {
-					layer_apply_criteria(surface, criteria);
+				if (surface->layer_surface->current.layer <
+						ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM) {
+					continue;
+				}
+				struct layer_criteria merged;
+				if (layer_criteria_for_namespace(
+						surface->layer_surface->namespace,
+						&merged)) {
+					layer_apply_criteria(surface, &merged);
+				} else {
+					layer_apply_criteria(surface, NULL);
 				}
 			}
 		}
