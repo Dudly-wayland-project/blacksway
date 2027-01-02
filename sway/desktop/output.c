@@ -338,6 +338,44 @@ void output_configure_scene(struct sway_output *output,
 	}
 }
 
+static void output_configure_output_scene(struct sway_output *output) {
+	// Output-owned trees. The global root layer trees contain these subtrees
+	// for every output, so walking the root would repeat all other outputs' work.
+	struct blacksway_scene_tree *output_trees[] = {
+		output->layers.shell_background,
+		output->layers.shell_bottom,
+		output->layers.tiling,
+		output->layers.fullscreen,
+		output->layers.shell_top,
+		output->layers.shell_overlay,
+		output->layers.session_lock,
+	};
+	size_t n_output_trees = sizeof(output_trees) / sizeof(output_trees[0]);
+	for (size_t i = 0; i < n_output_trees; i++) {
+		if (output_trees[i]) {
+			output_configure_scene(output, &output_trees[i]->node, false,
+				NULL);
+		}
+	}
+
+	// Trees that hold containers or surfaces shared across outputs.
+	struct blacksway_scene_tree *global_trees[] = {
+		root->layers.floating,
+		root->layers.fullscreen_global,
+		root->layers.popup,
+#if WLR_HAS_XWAYLAND
+		root->layers.unmanaged,
+#endif
+	};
+	size_t n_global_trees = sizeof(global_trees) / sizeof(global_trees[0]);
+	for (size_t i = 0; i < n_global_trees; i++) {
+		if (global_trees[i]) {
+			output_configure_scene(output, &global_trees[i]->node, false,
+				NULL);
+		}
+	}
+}
+
 static bool output_can_tear(struct sway_output *output) {
 	struct sway_workspace *workspace = output->current.active_workspace;
 	if (!workspace) {
@@ -377,7 +415,7 @@ static int output_repaint_timer_handler(void *data) {
 	uint64_t configure_nodes_before = sway_perf_stats_configure_nodes;
 	uint64_t layer_calls_before = sway_perf_stats_layer_calls;
 	int64_t configure_start = stats ? monotonic_ns() : 0;
-	output_configure_scene(output, &root->root_scene->tree.node, false, NULL);
+	output_configure_output_scene(output);
 	int64_t configure_end = stats ? monotonic_ns() : 0;
 
 	struct blacksway_scene_output_state_options opts = {
