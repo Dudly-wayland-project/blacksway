@@ -192,9 +192,8 @@ static bool fx_texture_read_pixels(struct wlr_texture *wlr_texture,
 		return false;
 	}
 
-	// Make sure any pending drawing is finished before we try to read it
-	glFinish();
-
+	// glReadPixels orders after prior rendering commands and waits for the
+	// pixels it needs, so no explicit glFinish() is required here.
 	glGetError(); // Clear the error flag
 
 	unsigned char *p = wlr_texture_read_pixel_options_get_data(options);
