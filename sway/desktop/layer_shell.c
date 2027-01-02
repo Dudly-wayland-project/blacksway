@@ -17,6 +17,7 @@
 #include "sway/layer_criteria.h"
 #include "sway/background_effect_v1.h"
 #include "sway/layers.h"
+#include "sway/perf_stats.h"
 #include "sway/output.h"
 #include "sway/server.h"
 #include "sway/tree/arrange.h"
@@ -103,6 +104,9 @@ static void layer_mark_blur_dirty(struct sway_layer_surface *surface) {
 
 void layer_configure_surface_effects(struct sway_layer_surface *surface,
 		struct blacksway_scene_buffer *buffer) {
+	if (sway_perf_stats_enabled()) {
+		sway_perf_stats_layer_calls++;
+	}
 	int width = surface->layer_surface->surface->current.width;
 	int height = surface->layer_surface->surface->current.height;
 	int corner_radius = surface->corner_radius;

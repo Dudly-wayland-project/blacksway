@@ -29,6 +29,7 @@
 #include "sway/ipc-server.h"
 #include "sway/layers.h"
 #include "sway/output.h"
+#include "sway/perf_stats.h"
 #include "sway/scene_descriptor.h"
 #include "sway/server.h"
 #include "sway/tree/arrange.h"
@@ -219,11 +220,14 @@ static bool could_container_overlap(struct sway_container *con) {
 	return container_is_floating_or_child(con);
 }
 
-void output_configure_scene(struct sway_output *output,
+static void output_configure_scene_internal(struct sway_output *output,
 		struct blacksway_scene_node *node, bool has_titlebar,
-		struct sway_container *closest_con) {
+		struct sway_container *closest_con, uint64_t *visits) {
 	if (!node->enabled) {
 		return;
+	}
+	if (visits) {
+		(*visits)++;
 	}
 
 	struct sway_container *con =
@@ -308,15 +312,29 @@ void output_configure_scene(struct sway_output *output,
 		struct blacksway_scene_tree *tree = blacksway_scene_tree_from_node(node);
 		struct blacksway_scene_node *child;
 		wl_list_for_each(child, &tree->children, link) {
-			output_configure_scene(output, child, has_titlebar, closest_con);
+			output_configure_scene_internal(output, child, has_titlebar,
+				closest_con, visits);
 		}
 	} else if (node->type == BLACKSWAY_SCENE_NODE_EFFECT) {
 		struct blacksway_scene_effect *effect =
 			blacksway_scene_effect_from_node(node);
 		struct blacksway_scene_node *child;
 		wl_list_for_each(child, &effect->tree.children, link) {
-			output_configure_scene(output, child, has_titlebar, closest_con);
+			output_configure_scene_internal(output, child, has_titlebar,
+				closest_con, visits);
 		}
+	}
+}
+
+void output_configure_scene(struct sway_output *output,
+		struct blacksway_scene_node *node, bool has_titlebar,
+		struct sway_container *closest_con) {
+	bool stats = sway_perf_stats_enabled();
+	uint64_t visits = 0;
+	output_configure_scene_internal(output, node, has_titlebar, closest_con,
+		stats ? &visits : NULL);
+	if (stats) {
+		sway_perf_stats_configure_nodes += visits;
 	}
 }
 
@@ -355,7 +373,12 @@ static int output_repaint_timer_handler(void *data) {
 	double sample_ms = 0.0;
 	bool animating = sway_animation_tick(output, &sample_ms);
 	bool trace = animating && sway_animation_trace_enabled();
+	bool stats = sway_perf_stats_enabled();
+	uint64_t configure_nodes_before = sway_perf_stats_configure_nodes;
+	uint64_t layer_calls_before = sway_perf_stats_layer_calls;
+	int64_t configure_start = stats ? monotonic_ns() : 0;
 	output_configure_scene(output, &root->root_scene->tree.node, false, NULL);
+	int64_t configure_end = stats ? monotonic_ns() : 0;
 
 	struct blacksway_scene_output_state_options opts = {
 		.color_transform = output->color_transform,
@@ -373,10 +396,10 @@ static int output_repaint_timer_handler(void *data) {
 
 	struct wlr_output_state pending;
 	wlr_output_state_init(&pending);
-	int64_t build_start = trace ? monotonic_ns() : 0;
+	int64_t build_start = (trace || stats) ? monotonic_ns() : 0;
 	bool built = blacksway_scene_output_build_state(
 		output->scene_output, &pending, &opts);
-	int64_t build_end = trace ? monotonic_ns() : 0;
+	int64_t build_end = (trace || stats) ? monotonic_ns() : 0;
 	if (!built) {
 		if (trace) {
 			sway_log(SWAY_INFO, "ANIMTRACE frame output=%s sample=%.3f "
@@ -411,6 +434,12 @@ static int output_repaint_timer_handler(void *data) {
 			(long long)((build_end - build_start) / 1000),
 			(long long)((commit_end - commit_start) / 1000),
 			committed ? 1 : 0);
+	}
+	if (stats && committed) {
+		sway_perf_stats_output_frame(output,
+			sway_perf_stats_configure_nodes - configure_nodes_before,
+			sway_perf_stats_layer_calls - layer_calls_before,
+			configure_end - configure_start, build_end - build_start);
 	}
 	wlr_output_state_finish(&pending);
 	return 0;

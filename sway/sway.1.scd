@@ -90,6 +90,13 @@ _SWAY\_ANIMATION\_TRACE_
 	are emitted at informational
 	verbosity; run sway with *-V* or *-d* to see them.
 
+_SWAY\_PERF\_STATS_
+	If set to _1_, periodically emit _PERFSTATS_ informational log lines with
+	average scene configure work, layer effect updates, render list sizes,
+	render list build time, output build time, and retained effect buffer
+	usage. These lines are emitted at informational verbosity; run sway with
+	*-V* or *-d* to see them.
+
 _XKB\_DEFAULT\_RULES_, _XKB\_DEFAULT\_MODEL_, _XKB\_DEFAULT\_LAYOUT_,
 _XKB\_DEFAULT\_VARIANT_, _XKB\_DEFAULT\_OPTIONS_
 	Configures the xkb keyboard settings. See *xkeyboard-config*(7). The

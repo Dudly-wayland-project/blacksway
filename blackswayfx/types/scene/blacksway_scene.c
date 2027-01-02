@@ -57,6 +57,84 @@ static bool scene_animation_trace_enabled(void) {
 	return cached == 1;
 }
 
+static bool scene_perf_stats_enabled(void) {
+	static int cached = -1;
+	if (cached < 0) {
+		const char *value = getenv("SWAY_PERF_STATS");
+		cached = value != NULL && (strcmp(value, "1") == 0 ||
+			strcmp(value, "yes") == 0 || strcmp(value, "true") == 0 ||
+			strcmp(value, "on") == 0 || strcmp(value, "enable") == 0) ? 1 : 0;
+	}
+	return cached == 1;
+}
+
+static uint64_t scene_perf_blur_region_updates;
+static uint64_t scene_perf_frames;
+static uint64_t scene_perf_render_nodes_sum;
+static uint64_t scene_perf_render_nodes_max;
+static uint64_t scene_perf_blur_nodes_sum;
+static uint64_t scene_perf_list_ns_sum;
+
+static void scene_perf_stats_record(struct blacksway_scene_output *scene_output,
+		int list_len, uint64_t list_ns, uint64_t blur_nodes) {
+	if (!scene_perf_stats_enabled()) {
+		return;
+	}
+	scene_perf_frames++;
+	scene_perf_render_nodes_sum += (uint64_t)list_len;
+	if ((uint64_t)list_len > scene_perf_render_nodes_max) {
+		scene_perf_render_nodes_max = (uint64_t)list_len;
+	}
+	scene_perf_blur_nodes_sum += blur_nodes;
+	scene_perf_list_ns_sum += list_ns;
+	if (scene_perf_frames < 120) {
+		return;
+	}
+	uint64_t capture_entries = 0;
+	uint64_t capture_bytes = 0;
+	uint64_t total_entries = 0;
+	uint64_t total_bytes = 0;
+	struct wlr_renderer *renderer = scene_output->output->renderer;
+	if (renderer && wlr_renderer_is_fx(renderer)) {
+		struct fx_renderer *fxr = fx_get_renderer(renderer);
+		struct fx_effect_buffer *entry;
+		wl_list_for_each(entry, &fxr->effect_buffers, link) {
+			uint64_t bytes = (uint64_t)entry->width *
+				(uint64_t)entry->height * 4u;
+			total_entries++;
+			total_bytes += bytes;
+			if (entry->slot >= 2) {
+				capture_entries++;
+				capture_bytes += bytes;
+			}
+		}
+	}
+	double frames = (double)scene_perf_frames;
+	wlr_log(WLR_INFO, "PERFSTATS scene output=%s frames=%llu "
+		"render_nodes_avg=%.1f render_nodes_max=%llu "
+		"blur_nodes_avg=%.1f list_build_us_avg=%.1f "
+		"effect_buffers=%llu effect_bytes=%llu "
+		"capture_cache_entries=%llu capture_cache_bytes=%llu "
+		"blur_region_updates=%llu",
+		scene_output->output->name,
+		(unsigned long long)scene_perf_frames,
+		(double)scene_perf_render_nodes_sum / frames,
+		(unsigned long long)scene_perf_render_nodes_max,
+		(double)scene_perf_blur_nodes_sum / frames,
+		(double)scene_perf_list_ns_sum / frames / 1000.0,
+		(unsigned long long)total_entries,
+		(unsigned long long)total_bytes,
+		(unsigned long long)capture_entries,
+		(unsigned long long)capture_bytes,
+		(unsigned long long)scene_perf_blur_region_updates);
+	scene_perf_frames = 0;
+	scene_perf_render_nodes_sum = 0;
+	scene_perf_render_nodes_max = 0;
+	scene_perf_blur_nodes_sum = 0;
+	scene_perf_list_ns_sum = 0;
+	scene_perf_blur_region_updates = 0;
+}
+
 static uint32_t next_effect_capture_slot = 2;
 static uint64_t next_effect_capture_use = 1;
 
@@ -1660,6 +1738,9 @@ void blacksway_scene_blur_set_region(struct blacksway_scene_blur *blur,
 	}
 	blur->region_set = true;
 	pixman_region32_copy(&blur->region, region);
+	if (scene_perf_stats_enabled()) {
+		scene_perf_blur_region_updates++;
+	}
 	scene_node_update(&blur->node, NULL);
 }
 
@@ -4830,6 +4911,11 @@ bool blacksway_scene_output_build_state(struct blacksway_scene_output *scene_out
 		.fractional_scale = floor(render_data.scale) != render_data.scale,
 	};
 
+	bool perf_stats = scene_perf_stats_enabled();
+	struct timespec perf_list_start = {0};
+	if (perf_stats) {
+		clock_gettime(CLOCK_MONOTONIC, &perf_list_start);
+	}
 	list_con.render_list->size = 0;
 	scene_render_list_nodes_in_box(&scene_output->scene->tree.node,
 		&list_con.box, construct_render_list_iterator, &list_con);
@@ -4837,6 +4923,19 @@ bool blacksway_scene_output_build_state(struct blacksway_scene_output *scene_out
 
 	struct render_list_entry *list_data = list_con.render_list->data;
 	int list_len = list_con.render_list->size / sizeof(*list_data);
+	uint64_t perf_list_ns = 0;
+	uint64_t perf_blur_nodes = 0;
+	if (perf_stats) {
+		struct timespec perf_list_end, perf_list_duration;
+		clock_gettime(CLOCK_MONOTONIC, &perf_list_end);
+		timespec_sub(&perf_list_duration, &perf_list_end, &perf_list_start);
+		perf_list_ns = (uint64_t)timespec_to_nsec(&perf_list_duration);
+		for (int i = 0; i < list_len; i++) {
+			if (list_data[i].node->type == BLACKSWAY_SCENE_NODE_BLUR) {
+				perf_blur_nodes++;
+			}
+		}
+	}
 
 	if (debug_damage == BLACKSWAY_SCENE_DEBUG_DAMAGE_RERENDER) {
 		scene_output_damage_whole(scene_output);
@@ -4920,6 +5019,8 @@ bool blacksway_scene_output_build_state(struct blacksway_scene_output *scene_out
 			timer->pre_render_duration = timespec_to_nsec(&duration);
 		}
 
+		scene_perf_stats_record(scene_output, list_len, perf_list_ns,
+			perf_blur_nodes);
 		TRACY_MARK_FRAME;
 		return true;
 	}
@@ -5189,6 +5290,8 @@ bool blacksway_scene_output_build_state(struct blacksway_scene_output *scene_out
 		scene_output_state_attempt_gamma(scene_output, state);
 	}
 
+	scene_perf_stats_record(scene_output, list_len, perf_list_ns,
+		perf_blur_nodes);
 	TRACY_MARK_FRAME;
 	return true;
 }

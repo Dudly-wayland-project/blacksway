@@ -2,6 +2,7 @@ sway_sources = files(
 	'animation.c',
 	'animation_time.c',
 	'desktop/background_effect_v1.c',
+	'perf_stats.c',
 	'commands.c',
 	'fx.c',
 	'config.c',
