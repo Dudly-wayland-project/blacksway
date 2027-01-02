@@ -46,6 +46,7 @@ struct sway_container_state {
 	double width, height;
 
 	enum sway_fullscreen_mode fullscreen_mode;
+	bool maximized;
 
 	struct sway_workspace *workspace; // NULL when hidden in the scratchpad
 	struct sway_container *parent;    // NULL if container in root of workspace
@@ -131,6 +132,17 @@ struct sway_container {
 	// Column extent while this top-level container is a scrolling column.
 	double scrolling_extent;
 
+	// Floating maximize restore box. The maximized box itself is kept in the
+	// pending/current container geometry so transactions and animation work as
+	// they do for any other floating resize.
+	bool has_maximize_restore;
+	struct wlr_box maximize_restore;
+
+	// Scrolling column full-width maximize state. The original extent is kept
+	// here while scrolling_extent carries the full-viewport extent.
+	bool maximize_full_width;
+	double maximize_restore_extent;
+
 	// The share of space of the parent container that all children occupy
 	// Used for doing the resize calculations
 	double child_total_width;
@@ -157,6 +169,13 @@ struct sway_container {
 	int corner_radius;
 	bool blur_enabled;
 	bool shadow_enabled;
+
+	// Interactive pointer presentation. A dragged container is drawn above the
+	// layout at drag_x/drag_y in layout coordinates without moving the layout
+	// tree; a resize suppresses geometry animations for its children.
+	bool drag_presentation;
+	double drag_x, drag_y;
+	bool interactive_transform;
 
 	struct blacksway_fx_shader *window_effect;
 	bool window_effect_include_titlebar;

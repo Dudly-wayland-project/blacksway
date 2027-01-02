@@ -855,6 +855,8 @@ static void ipc_json_describe_container(struct sway_container *c, json_object *o
 
 	json_object_object_add(object, "fullscreen_mode",
 			json_object_new_int(c->pending.fullscreen_mode));
+	json_object_object_add(object, "maximized",
+			json_object_new_boolean(c->pending.maximized));
 
 	// sway doesn't track if window was resized in scratchpad, so we can't use "changed"
 	json_object_object_add(object, "scratchpad_state",

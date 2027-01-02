@@ -273,18 +273,24 @@ void seatop_begin_move_floating(struct sway_seat *seat,
 
 void seatop_begin_scroll_pan(struct sway_seat *seat,
 		struct sway_workspace *ws);
+void seatop_begin_scroll_pan_travel(struct sway_seat *seat,
+		struct sway_workspace *ws, double travel);
 
 void seatop_begin_move_tiling_threshold(struct sway_seat *seat,
-		struct sway_container *con);
+		struct sway_container *con, bool titlebar);
 
 void seatop_begin_move_tiling(struct sway_seat *seat,
 		struct sway_container *con);
 
 void seatop_begin_resize_floating(struct sway_seat *seat,
 		struct sway_container *con, enum wlr_edges edge);
+void seatop_begin_resize_floating_threshold(struct sway_seat *seat,
+		struct sway_container *con, enum wlr_edges edge);
 
 void seatop_begin_resize_tiling(struct sway_seat *seat,
 		struct sway_container *con, enum wlr_edges edge);
+void seatop_begin_resize_tiling_threshold(struct sway_seat *seat,
+		struct sway_container *con, enum wlr_edges edge, bool edge_drag);
 
 struct sway_container *seat_get_focus_inactive_floating(struct sway_seat *seat,
 		struct sway_workspace *workspace);

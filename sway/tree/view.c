@@ -34,6 +34,7 @@
 #include "sway/tree/arrange.h"
 #include "sway/tree/container.h"
 #include "sway/tree/layout.h"
+#include "sway/tree/maximize.h"
 #include "sway/tree/view.h"
 #include "sway/tree/workspace.h"
 #include "sway/animation.h"
@@ -548,6 +549,29 @@ void view_set_tiled(struct sway_view *view, bool tiled) {
 	}
 }
 
+void view_set_maximized(struct sway_view *view, bool maximized) {
+	if (view->impl->set_maximized) {
+		view->impl->set_maximized(view, maximized);
+	}
+	if (view->foreign_toplevel) {
+		wlr_foreign_toplevel_handle_v1_set_maximized(
+			view->foreign_toplevel, maximized);
+	}
+}
+
+static bool view_requested_maximized(struct sway_view *view) {
+	switch (view->type) {
+	case SWAY_VIEW_XDG_SHELL:
+		return view->wlr_xdg_toplevel->requested.maximized;
+#if WLR_HAS_XWAYLAND
+	case SWAY_VIEW_XWAYLAND:
+		return view->wlr_xwayland_surface->maximized_horz &&
+			view->wlr_xwayland_surface->maximized_vert;
+#endif
+	}
+	return false;
+}
+
 void view_close(struct sway_view *view) {
 	if (view->impl->close) {
 		view->impl->close(view);
@@ -762,6 +786,17 @@ static void handle_foreign_activate_request(
 	transaction_commit_dirty();
 }
 
+static void handle_foreign_maximize_request(
+		struct wl_listener *listener, void *data) {
+	struct sway_view *view = wl_container_of(
+			listener, view, foreign_maximize_request);
+	struct wlr_foreign_toplevel_handle_v1_maximized_event *event = data;
+
+	container_set_maximized(view->container, event->maximized);
+	arrange_root();
+	transaction_commit_dirty();
+}
+
 static void handle_foreign_fullscreen_request(
 		struct wl_listener *listener, void *data) {
 	struct sway_view *view = wl_container_of(
@@ -815,6 +850,7 @@ static void handle_foreign_destroy(
 			listener, view, foreign_destroy);
 
 	wl_list_remove(&view->foreign_activate_request.link);
+	wl_list_remove(&view->foreign_maximize_request.link);
 	wl_list_remove(&view->foreign_fullscreen_request.link);
 	wl_list_remove(&view->foreign_close_request.link);
 	wl_list_remove(&view->foreign_destroy.link);
@@ -991,6 +1027,9 @@ void view_map(struct sway_view *view, struct wlr_surface *wlr_surface,
 	view->foreign_activate_request.notify = handle_foreign_activate_request;
 	wl_signal_add(&view->foreign_toplevel->events.request_activate,
 			&view->foreign_activate_request);
+	view->foreign_maximize_request.notify = handle_foreign_maximize_request;
+	wl_signal_add(&view->foreign_toplevel->events.request_maximize,
+			&view->foreign_maximize_request);
 	view->foreign_fullscreen_request.notify = handle_foreign_fullscreen_request;
 	wl_signal_add(&view->foreign_toplevel->events.request_fullscreen,
 			&view->foreign_fullscreen_request);
@@ -1096,6 +1135,12 @@ void view_map(struct sway_view *view, struct wlr_surface *wlr_surface,
 
 	view_update_title(view, false);
 	container_update_representation(container);
+
+	bool should_maximize = rules.has_maximize ?
+		rules.maximize : view_requested_maximized(view);
+	if (should_maximize) {
+		container_set_maximized(view->container, true);
+	}
 
 	bool should_fullscreen = rules.has_fullscreen ?
 		rules.fullscreen : fullscreen;
@@ -1351,6 +1396,15 @@ bool view_is_visible(struct sway_view *view) {
 
 	if (!container_is_sticky_or_child(view->container) && workspace &&
 			!workspace_is_visible(workspace)) {
+		return false;
+	}
+	// Classic/dwindle/master tile maximize hides the other tiles on the
+	// workspace while keeping their tree intact.
+	if (workspace && !container_is_floating_or_child(view->container) &&
+			workspace->layout_state.mode != SWAY_LAYOUT_SCROLLING &&
+			workspace->maximized &&
+			workspace->maximized != view->container &&
+			!workspace->fullscreen && !root->fullscreen_global) {
 		return false;
 	}
 	// Check view isn't in a tabbed or stacked container on an inactive tab

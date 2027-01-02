@@ -43,6 +43,7 @@ sway_sources = files(
 	'input/switch.c',
 	'input/tablet.c',
 	'input/text_input.c',
+	'input/window_ops.c',
 
 	'config/bar.c',
 	'config/output.c',
@@ -100,6 +101,7 @@ sway_sources = files(
 	'commands/master_new_on_top.c',
 	'commands/master_position.c',
 	'commands/max_render_time.c',
+	'commands/maximize.c',
 	'commands/opacity.c',
 	'commands/include.c',
 	'commands/input.c',
@@ -260,6 +262,7 @@ sway_sources = files(
 
 	'tree/arrange.c',
 	'tree/layout.c',
+	'tree/maximize.c',
 	'tree/container.c',
 	'tree/node.c',
 	'tree/root.c',

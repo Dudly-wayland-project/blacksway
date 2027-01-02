@@ -300,6 +300,25 @@ set|plus|minus|toggle <amount>
 	Sets the default number of logical pixels moved by *layout_scroll*. Default
 	is _60_.
 
+*scrolling_title_bar_pan* yes|no
+	When enabled, dragging a tiled window title bar mostly along the scrolling
+	axis pans the scrolling strip instead of moving the window. The direction is
+	decided once when the pointer passes *tiling_drag_threshold*. Default is _no_.
+
+*maximize* [enable|disable|toggle]
+	Maximizes, unmaximizes, or toggles maximize on the focused window. If no
+	argument is given, it does the same as _toggle_. Fullscreen takes priority:
+	the command does nothing while the window is fullscreen, and maximize state
+	is preserved across entering and leaving fullscreen.
+
+	Floating windows fill the workspace tiling area, respecting gaps, borders and
+	client size constraints, and restore their previous geometry when
+	unmaximized. In the _classic_, _dwindle_ and _master_ layouts, the focused
+	tile covers the workspace tiling area while the other tiles are hidden but
+	kept intact; focusing another tiled window restores them. In the _scrolling_
+	layout, the focused window's column becomes full-width and its previous
+	extent is restored when unmaximized.
+
 *max_render_time* off|<msec>
 	Controls when the relevant application is told to render this window, as a
 	positive number of milliseconds before the next time sway composites the
@@ -906,7 +925,8 @@ The default colors are:
 	to the opposite edge of the container, even if there are other containers
 	in the direction. If set to _workspace_, focus will wrap like in the _yes_
 	case and additionally wrap when moving outside of workspaces boundaries.
-	Default is _yes_.
+	Default is _yes_. In scrolling workspaces, directional focus moving along the
+	strip stops at the ends instead of wrapping, unless this is set to _force_.
 
 *font* [pango:]<font>
 	Sets font to use for the title bars. To enable support for pango markup,
@@ -1107,23 +1127,32 @@ refresh interval; set to _no_ if those symptoms occur. Applies on reload.
 	the _floating_mod_ will also allow the container to be dragged. _toggle_
 	should not be used in the config file.
 
-	Dragging inserts before or after the hovered tile in classic, dwindle, and
-	master layouts; in master it can move tiles between master and stack. In
-	scrolling layouts, dropping near the left or right edge of a column reorders
-	columns, while dropping on the center stacks the window at the top or bottom
-	of that column. Dragging near the left or right viewport edge auto-scrolls
-	the strip. The floating modifier and right button resizes tiled windows,
-	including master fractions/rows and scrolling column extents/rows. The
-	floating modifier and middle button pans a scrolling strip, and the floating
-	modifier with the wheel scrolls it.
+	A tiled window is lifted on the first movement past the threshold and
+	follows the pointer until release; releasing without a drop target restores
+	its original slot. Dragging inserts before or after the hovered tile in
+	classic, dwindle, and master layouts; in master it can move tiles between
+	master and stack. In scrolling layouts, dropping near the edge of a column
+	reorders columns, while dropping above, below, or beside a column stacks the
+	window in that column; the strip auto-scrolls after a short delay while the
+	pointer is held near the viewport edge. The floating modifier and right
+	button resizes tiled and floating windows: tiled windows use layout-aware
+	edges/corners, while floating windows resize from the outer thirds or resize
+	around their center when pressed in the middle. Tiling window edges and the
+	gaps between tiles can also be dragged with the left button without a
+	visible border; a plain click without movement leaves the layout unchanged.
+	The floating modifier and middle button pans a scrolling strip, and the
+	floating modifier with the wheel scrolls it.
 
 *tiling_drag_threshold* <threshold>
 	Sets the threshold that must be exceeded for a container to be dragged by
 	its titlebar. This has no effect if _floating_mod_ is used or if
-	_tiling_drag_ is set to _disable_.  Once the threshold has been exceeded
+	_tiling_drag_ is set to _disable_. Once the threshold has been exceeded
 	once, the drag starts and the cursor can come back inside the threshold
-	without stopping the drag.  _threshold_ is multiplied by the scale of the
-	output that the cursor on.  The default is 9.
+	without stopping the drag. Before the threshold is crossed, a press on a
+	title bar of a scrolling workspace with *scrolling_title_bar_pan* enabled
+	decides once whether the gesture pans the strip (motion mainly along the
+	scrolling axis) or moves the window. _threshold_ is multiplied by the scale
+	of the output that the cursor on. The default is 9.
 
 *title_align* left|center|right
 	Sets the title alignment. If _right_ is selected and _show_marks_ is set
@@ -1255,6 +1284,8 @@ refresh interval; set to _no_ if those symptoms occur. Applies on reload.
 	- *default_position* center|cursor: initial floating placement.
 	- *default_fullscreen* yes|no: open fullscreen or suppress a client map-time
 	  fullscreen request.
+	- *default_maximize* yes|no: maximize the window on open or suppress a client
+	  map-time maximize request.
 	- *default_sticky* yes|no: mark an initially floating window sticky.
 	- *default_focused* yes|no: override whether the mapped window takes focus.
 	- *default_scratchpad* yes|no: open the window hidden in the scratchpad.

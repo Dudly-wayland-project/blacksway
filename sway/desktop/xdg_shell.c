@@ -15,6 +15,7 @@
 #include "sway/output.h"
 #include "sway/tree/arrange.h"
 #include "sway/tree/container.h"
+#include "sway/tree/maximize.h"
 #include "sway/tree/view.h"
 #include "sway/tree/workspace.h"
 #include "sway/fx.h"
@@ -225,6 +226,21 @@ static void set_tiled(struct sway_view *view, bool tiled) {
 	}
 }
 
+static void set_maximized(struct sway_view *view, bool maximized) {
+	if (xdg_shell_view_from_view(view) == NULL) {
+		return;
+	}
+	if (wl_resource_get_version(view->wlr_xdg_toplevel->resource) <
+			XDG_TOPLEVEL_STATE_TILED_LEFT_SINCE_VERSION) {
+		/* Old xdg-shell versions have no tiled state and use maximized for
+		 * tiled windows, matching set_tiled(). */
+		bool tiled = !container_is_floating(view->container) &&
+			!container_is_scratchpad_hidden_or_child(view->container);
+		maximized = maximized || tiled;
+	}
+	wlr_xdg_toplevel_set_maximized(view->wlr_xdg_toplevel, maximized);
+}
+
 static void set_fullscreen(struct sway_view *view, bool fullscreen) {
 	if (xdg_shell_view_from_view(view) == NULL) {
 		return;
@@ -293,6 +309,7 @@ static const struct sway_view_impl view_impl = {
 	.configure = configure,
 	.set_activated = set_activated,
 	.set_tiled = set_tiled,
+	.set_maximized = set_maximized,
 	.set_fullscreen = set_fullscreen,
 	.set_resizing = set_resizing,
 	.wants_floating = wants_floating,
@@ -400,10 +417,17 @@ static void handle_new_popup(struct wl_listener *listener, void *data) {
 static void handle_request_maximize(struct wl_listener *listener, void *data) {
 	struct sway_xdg_shell_view *xdg_shell_view =
 		wl_container_of(listener, xdg_shell_view, request_maximize);
-	struct wlr_xdg_toplevel *toplevel = xdg_shell_view->view.wlr_xdg_toplevel;
+	struct sway_view *view = &xdg_shell_view->view;
+	struct wlr_xdg_toplevel *toplevel = view->wlr_xdg_toplevel;
 	if (!toplevel->base->surface->mapped) {
 		return;
 	}
+	bool maximized = toplevel->requested.maximized;
+	container_set_maximized(view->container, maximized);
+	arrange_root();
+	transaction_commit_dirty();
+	/* The protocol always requires a configure in response to the request,
+	 * even when the policy decided to keep the current state. */
 	wlr_xdg_surface_schedule_configure(toplevel->base);
 }
 

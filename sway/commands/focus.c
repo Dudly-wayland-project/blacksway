@@ -259,7 +259,11 @@ static bool scrolling_focus_direction(struct sway_workspace *ws,
 	int target_index = index + step;
 	if (target_index < 0 ||
 			target_index >= (int)ws->tiling->length) {
-		if (config->focus_wrapping == WRAP_NO ||
+		/* Like Umbriel, directional focus stops at the ends of the strip
+		 * instead of wrapping to the opposite end, which would abruptly
+		 * scroll the viewport away from the window that just had focus.
+		 * Explicit focus_wrapping force still requests the old wrap. */
+		if (config->focus_wrapping != WRAP_FORCE ||
 				ws->tiling->length <= 1) {
 			*out = NULL;
 			return true;

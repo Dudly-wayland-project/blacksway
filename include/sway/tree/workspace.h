@@ -13,6 +13,8 @@ struct sway_view;
 
 struct sway_workspace_state {
 	struct sway_container *fullscreen;
+	// Tiled leaf covering the workspace in classic/dwindle/master layouts.
+	struct sway_container *maximized;
 	double x, y;
 	int width, height;
 	enum sway_container_layout layout;
@@ -34,6 +36,7 @@ struct sway_workspace {
 	} layers;
 
 	struct sway_container *fullscreen;
+	struct sway_container *maximized;
 
 	char *name;
 	char *representation;

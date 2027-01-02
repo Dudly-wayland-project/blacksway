@@ -9,6 +9,7 @@
 #include "sway/input/cursor.h"
 #include "sway/input/seat.h"
 #include "sway/input/tablet.h"
+#include "sway/input/window_ops.h"
 #include "sway/layers.h"
 #include "sway/output.h"
 #include "sway/server.h"
@@ -384,6 +385,30 @@ static void handle_button(struct sway_seat *seat, uint32_t time_msec,
 		}
 	}
 
+	// Handle resizing tiled windows from their bare edges and the gaps
+	// between tiles, without requiring a visible border.
+	if (state == WL_POINTER_BUTTON_STATE_PRESSED && button == BTN_LEFT &&
+			!mod_pressed) {
+		struct sway_container *edge_con = NULL;
+		uint32_t edge_edges = WLR_EDGE_NONE;
+		if (sway_mouse_tiled_edge_at(seat, cursor->cursor->x,
+				cursor->cursor->y, &edge_con, &edge_edges)) {
+			struct sway_container *to_focus = edge_con;
+			enum sway_container_layout layout =
+				container_parent_layout(edge_con);
+			if ((layout == L_TABBED || layout == L_STACKED) &&
+					edge_con->pending.parent) {
+				to_focus = seat_get_focus_inactive_view(seat,
+					&edge_con->pending.parent->node);
+			}
+			seat_set_focus_container(seat, to_focus ? to_focus : edge_con);
+			transaction_commit_dirty();
+			seatop_begin_resize_tiling_threshold(seat, edge_con,
+				edge_edges, true);
+			return;
+		}
+	}
+
 	// Handle clicking an empty workspace
 	if (node && node->type == N_WORKSPACE) {
 		if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
@@ -421,32 +446,26 @@ static void handle_button(struct sway_seat *seat, uint32_t time_msec,
 		}
 
 		seat_set_focus_container(seat, cont_to_focus);
-		seatop_begin_resize_tiling(seat, cont, edge);
+		seatop_begin_resize_tiling_threshold(seat, cont, edge, true);
 		return;
 	}
 
 	// Handle tiling resize via mod
 	if (cont && !is_floating_or_child && mod_pressed && mod_resize_btn_pressed &&
 			state == WL_POINTER_BUTTON_STATE_PRESSED) {
-		edge = 0;
-		edge |= cursor->cursor->x > cont->pending.x + cont->pending.width / 2 ?
-			WLR_EDGE_RIGHT : WLR_EDGE_LEFT;
-		edge |= cursor->cursor->y > cont->pending.y + cont->pending.height / 2 ?
-			WLR_EDGE_BOTTOM : WLR_EDGE_TOP;
-
-		const char *image = NULL;
-		if (edge == (WLR_EDGE_LEFT | WLR_EDGE_TOP)) {
-			image = "nw-resize";
-		} else if (edge == (WLR_EDGE_TOP | WLR_EDGE_RIGHT)) {
-			image = "ne-resize";
-		} else if (edge == (WLR_EDGE_RIGHT | WLR_EDGE_BOTTOM)) {
-			image = "se-resize";
-		} else if (edge == (WLR_EDGE_BOTTOM | WLR_EDGE_LEFT)) {
-			image = "sw-resize";
+		uint32_t edges = sway_mouse_tiled_resize_edges_at(cont,
+			cursor->cursor->x, cursor->cursor->y);
+		if (edges == WLR_EDGE_NONE) {
+			/* The middle ninth has no pointed edge; keep the historical
+			 * quadrant resize for modifier+right-click. */
+			edges = 0;
+			edges |= cursor->cursor->x > cont->pending.x +
+				cont->pending.width / 2 ? WLR_EDGE_RIGHT : WLR_EDGE_LEFT;
+			edges |= cursor->cursor->y > cont->pending.y +
+				cont->pending.height / 2 ? WLR_EDGE_BOTTOM : WLR_EDGE_TOP;
 		}
-		cursor_set_image(seat->cursor, image, NULL);
 		seat_set_focus_container(seat, cont);
-		seatop_begin_resize_tiling(seat, cont, edge);
+		seatop_begin_resize_tiling_threshold(seat, cont, edges, false);
 		return;
 	}
 
@@ -484,26 +503,38 @@ static void handle_button(struct sway_seat *seat, uint32_t time_msec,
 		// Via border
 		if (button == BTN_LEFT && resize_edge != WLR_EDGE_NONE) {
 			seat_set_focus_container(seat, cont);
-			seatop_begin_resize_floating(seat, cont, resize_edge);
+			seatop_begin_resize_floating_threshold(seat, cont,
+				resize_edge);
 			return;
 		}
 
-		// Via mod+click
+		// Via mod+click: outer thirds resize anchored edges, the center
+		// resizes around the window center on the first movement.
 		if (mod_resize_btn_pressed) {
-			struct sway_container *floater = container_toplevel_ancestor(cont);
-			edge = 0;
-			edge |= cursor->cursor->x > floater->pending.x + floater->pending.width / 2 ?
-				WLR_EDGE_RIGHT : WLR_EDGE_LEFT;
-			edge |= cursor->cursor->y > floater->pending.y + floater->pending.height / 2 ?
-				WLR_EDGE_BOTTOM : WLR_EDGE_TOP;
+			struct sway_container *floater =
+				container_toplevel_ancestor(cont);
+			uint32_t edges = sway_mouse_float_resize_edges_at(floater,
+				cursor->cursor->x, cursor->cursor->y);
+			if (edges == WLR_EDGE_NONE &&
+					!sway_mouse_resizes_from_center(floater)) {
+				edges = WLR_EDGE_NONE;
+				edges |= cursor->cursor->x > floater->pending.x +
+					floater->pending.width / 2 ?
+					WLR_EDGE_RIGHT : WLR_EDGE_LEFT;
+				edges |= cursor->cursor->y > floater->pending.y +
+					floater->pending.height / 2 ?
+					WLR_EDGE_BOTTOM : WLR_EDGE_TOP;
+			}
 			seat_set_focus_container(seat, floater);
-			seatop_begin_resize_floating(seat, floater, edge);
+			seatop_begin_resize_floating_threshold(seat, floater, edges);
 			return;
 		}
 	}
 
-	// Handle scrolling pan from a title bar when enabled
-	if (!mod_pressed && titlebar_left_btn_pressed &&
+	// Handle scrolling pan from a title bar when tiling drag is disabled.
+	// With tiling drag enabled the move threshold makes the one-time pan
+	// versus move decision on the first motion past the threshold.
+	if (!config->tiling_drag && !mod_pressed && titlebar_left_btn_pressed &&
 			state == WL_POINTER_BUTTON_STATE_PRESSED &&
 			cont && !is_floating_or_child &&
 			cont->pending.fullscreen_mode == FULLSCREEN_NONE &&
@@ -519,9 +550,9 @@ static void handle_button(struct sway_seat *seat, uint32_t time_msec,
 	if (config->tiling_drag && (mod_move_btn_pressed || titlebar_left_btn_pressed) &&
 			state == WL_POINTER_BUTTON_STATE_PRESSED && !is_floating_or_child &&
 			cont && cont->pending.fullscreen_mode == FULLSCREEN_NONE) {
-		// If moving a container by its title bar, use a threshold for the drag
-		if (!mod_pressed && config->tiling_drag_threshold > 0) {
-			seatop_begin_move_tiling_threshold(seat, cont);
+		bool by_titlebar = !mod_pressed && titlebar_left_btn_pressed;
+		if (by_titlebar) {
+			seatop_begin_move_tiling_threshold(seat, cont, true);
 		} else {
 			seatop_begin_move_tiling(seat, cont);
 		}
@@ -640,8 +671,18 @@ static void handle_pointer_motion(struct sway_seat *seat, uint32_t time_msec) {
 		check_focus_follows_mouse(seat, e, node);
 	}
 
+	bool edge_hover = false;
 	if (surface) {
-		if (seat_is_input_allowed(seat, surface)) {
+		struct sway_container *edge_con = NULL;
+		uint32_t edge_edges = WLR_EDGE_NONE;
+		if (sway_mouse_tiled_edge_at(seat, cursor->cursor->x,
+				cursor->cursor->y, &edge_con, &edge_edges)) {
+			cursor_set_image(cursor,
+				sway_mouse_resize_cursor_name(edge_edges, true), NULL);
+			wlr_seat_pointer_notify_clear_focus(seat->wlr_seat);
+			edge_hover = true;
+		}
+		if (!edge_hover && seat_is_input_allowed(seat, surface)) {
 			wlr_seat_pointer_notify_enter(seat->wlr_seat, surface, sx, sy);
 			wlr_seat_pointer_notify_motion(seat->wlr_seat, time_msec, sx, sy);
 		}
@@ -1166,7 +1207,14 @@ static void handle_rebase(struct sway_seat *seat, uint32_t time_msec) {
 			cursor->cursor->x, cursor->cursor->y, &surface, &sx, &sy);
 
 	if (surface) {
-		if (seat_is_input_allowed(seat, surface) && !cursor->hidden) {
+		struct sway_container *edge_con = NULL;
+		uint32_t edge_edges = WLR_EDGE_NONE;
+		if (sway_mouse_tiled_edge_at(seat, cursor->cursor->x,
+				cursor->cursor->y, &edge_con, &edge_edges)) {
+			cursor_set_image(cursor,
+				sway_mouse_resize_cursor_name(edge_edges, true), NULL);
+			wlr_seat_pointer_notify_clear_focus(seat->wlr_seat);
+		} else if (seat_is_input_allowed(seat, surface) && !cursor->hidden) {
 			wlr_seat_pointer_notify_enter(seat->wlr_seat, surface, sx, sy);
 			wlr_seat_pointer_notify_motion(seat->wlr_seat, time_msec, sx, sy);
 		}

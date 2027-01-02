@@ -177,6 +177,7 @@ sway_cmd cmd_master_fraction;
 sway_cmd cmd_master_new_becomes_master;
 sway_cmd cmd_master_new_on_top;
 sway_cmd cmd_master_position;
+sway_cmd cmd_maximize;
 sway_cmd cmd_log_colors;
 sway_cmd cmd_mark;
 sway_cmd cmd_max_render_time;

@@ -7,6 +7,7 @@
 #include "sway/tree/arrange.h"
 #include "sway/tree/container.h"
 #include "sway/tree/layout.h"
+#include "sway/tree/maximize.h"
 #include "sway/output.h"
 #include "sway/tree/workspace.h"
 #include "sway/tree/view.h"
@@ -23,6 +24,35 @@ static void arrange_floating(list_t *floating) {
 static void arrange_children(list_t *children,
 		enum sway_container_layout layout, struct wlr_box *parent) {
 	sway_layout_apply_classic(children, layout, parent);
+
+	struct sway_workspace *ws = NULL;
+	if (children->length) {
+		struct sway_container *first = children->items[0];
+		ws = first->pending.workspace;
+	}
+	if (ws && ws->maximized &&
+			ws->layout_state.mode != SWAY_LAYOUT_SCROLLING &&
+			!container_is_floating_or_child(ws->maximized)) {
+		struct sway_container *cover = ws->maximized;
+		struct sway_container *path = NULL;
+		for (int i = 0; i < children->length; ++i) {
+			struct sway_container *child = children->items[i];
+			if (child == cover || container_has_ancestor(cover, child)) {
+				path = child;
+				break;
+			}
+		}
+		if (path) {
+			path->pending.x = parent->x;
+			path->pending.y = parent->y;
+			path->pending.width = parent->width;
+			path->pending.height = parent->height;
+			path->child_total_width = parent->width;
+			path->child_total_height = parent->height;
+			arrange_container(path);
+			return;
+		}
+	}
 
 	// Recurse into child containers
 	for (int i = 0; i < children->length; ++i) {
@@ -79,7 +109,14 @@ void arrange_workspace(struct sway_workspace *workspace) {
 			struct sway_container *floater = workspace->floating->items[i];
 			struct wlr_box workspace_box;
 			workspace_get_box(workspace, &workspace_box);
-			floating_fix_coordinates(floater, &prev_box, &workspace_box);
+			if (floater->pending.maximized &&
+					floater->has_maximize_restore) {
+				container_transform_maximize_restore(floater,
+					&prev_box, &workspace_box);
+			} else {
+				floating_fix_coordinates(floater, &prev_box,
+					&workspace_box);
+			}
 			// Set transformation for scratchpad windows.
 			if (floater->scratchpad) {
 				struct wlr_box output_box;
@@ -90,6 +127,10 @@ void arrange_workspace(struct sway_workspace *workspace) {
 	}
 
 	workspace_add_gaps(workspace);
+	for (int i = 0; i < workspace->floating->length; ++i) {
+		struct sway_container *floater = workspace->floating->items[i];
+		container_refit_maximized_floating(floater);
+	}
 	node_set_dirty(&workspace->node);
 	sway_log(SWAY_DEBUG, "Arranging workspace '%s' at %f, %f", workspace->name,
 			workspace->x, workspace->y);

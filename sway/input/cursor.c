@@ -22,6 +22,7 @@
 #include "sway/input/cursor.h"
 #include "sway/input/keyboard.h"
 #include "sway/input/tablet.h"
+#include "sway/input/window_ops.h"
 #include "sway/layers.h"
 #include "sway/output.h"
 #include "sway/scene_descriptor.h"
@@ -155,23 +156,7 @@ void cursor_rebase_all(void) {
 
 void cursor_update_image(struct sway_cursor *cursor,
 		struct sway_node *node) {
-	if (node && node->type == N_CONTAINER) {
-		// Try a node's resize edge
-		enum wlr_edges edge = find_resize_edge(node->sway_container, NULL, cursor);
-		if (edge == WLR_EDGE_NONE) {
-			cursor_set_image(cursor, "default", NULL);
-		} else if (container_is_floating(node->sway_container)) {
-			cursor_set_image(cursor, wlr_xcursor_get_resize_name(edge), NULL);
-		} else {
-			if (edge & (WLR_EDGE_LEFT | WLR_EDGE_RIGHT)) {
-				cursor_set_image(cursor, "col-resize", NULL);
-			} else {
-				cursor_set_image(cursor, "row-resize", NULL);
-			}
-		}
-	} else {
-		cursor_set_image(cursor, "default", NULL);
-	}
+	sway_mouse_update_cursor_image(cursor, node);
 }
 
 static void cursor_hide(struct sway_cursor *cursor) {

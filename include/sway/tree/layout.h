@@ -137,10 +137,15 @@ bool sway_layout_scrolling_move(struct sway_workspace *workspace,
  */
 bool sway_layout_scrolling_resize(struct sway_workspace *workspace,
 		struct sway_container *container, uint32_t axis, int amount);
+bool sway_layout_scrolling_resize_extent(struct sway_workspace *workspace,
+		struct sway_container *container, uint32_t axis, int amount,
+		double max_extent);
 
 /**
  * Adjust or center the scrolling strip and reveal the focused column.
  */
+bool sway_layout_scrolling_metrics(struct sway_workspace *workspace,
+		double *out_total, double *out_max_offset);
 bool sway_layout_scrolling_scroll(struct sway_workspace *workspace,
 		double delta);
 bool sway_layout_scrolling_center(struct sway_workspace *workspace,
@@ -156,6 +161,6 @@ bool sway_layout_master_drop(struct sway_workspace *workspace,
 		bool after);
 bool sway_layout_scrolling_drop(struct sway_workspace *workspace,
 		struct sway_container *container, struct sway_container *target,
-		uint32_t edge);
+		uint32_t edge, int gap_index, bool column_drop);
 
 #endif

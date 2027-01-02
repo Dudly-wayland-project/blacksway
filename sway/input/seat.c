@@ -31,6 +31,7 @@
 #include "sway/server.h"
 #include "sway/tree/arrange.h"
 #include "sway/tree/layout.h"
+#include "sway/tree/maximize.h"
 #include "sway/tree/container.h"
 #include "sway/tree/root.h"
 #include "sway/tree/view.h"
@@ -1154,6 +1155,10 @@ static void seat_set_workspace_focus(struct sway_seat *seat, struct sway_node *n
 	// Deny setting focus to a workspace node when using fullscreen global
 	if (root->fullscreen_global && !container && new_workspace) {
 		return;
+	}
+
+	if (container && new_workspace) {
+		container_clear_tile_cover_for_focus(new_workspace, container);
 	}
 
 	// Find the output's last workspace, which might have to be removed if empty

@@ -103,6 +103,9 @@ double sway_animation_evaluate(const struct sway_animation_curve *curve,
 double sway_animation_curve_duration_ms(const struct sway_animation_curve *curve,
 		int fallback_ms);
 
+void sway_animation_begin_interactive(void);
+void sway_animation_end_interactive(void);
+
 void sway_animation_init(void);
 void sway_animation_finish(void);
 void sway_animation_tick(void);

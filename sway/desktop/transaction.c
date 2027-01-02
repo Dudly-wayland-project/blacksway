@@ -106,6 +106,7 @@ static void copy_workspace_state(struct sway_workspace *ws,
 	struct sway_workspace_state *state = &instruction->workspace_state;
 
 	state->fullscreen = ws->fullscreen;
+	state->maximized = ws->maximized;
 	state->x = ws->x;
 	state->y = ws->y;
 	state->width = ws->width;
@@ -290,6 +291,25 @@ static void disable_container(struct sway_container *con) {
 static void arrange_container(struct sway_container *con,
 		int width, int height, bool title_bar, int gaps);
 
+static void arrange_dragged_container(struct sway_container *con, int gaps) {
+	blacksway_scene_node_set_enabled(&con->scene_tree->node, true);
+	blacksway_scene_node_raise_to_top(&con->scene_tree->node);
+	blacksway_scene_node_set_enabled(&con->border.tree->node, true);
+	blacksway_scene_node_set_enabled(&con->content_tree->node, true);
+	blacksway_scene_node_set_enabled(&con->blur->node,
+		con->blur_enabled);
+	int px = 0, py = 0;
+	struct blacksway_scene_tree *parent =
+		con->scene_tree->node.parent;
+	if (parent) {
+		blacksway_scene_node_coords(&parent->node, &px, &py);
+	}
+	blacksway_scene_node_set_position(&con->scene_tree->node,
+		round(con->drag_x) - px, round(con->drag_y) - py);
+	arrange_container(con, con->current.width, con->current.height, true,
+		gaps);
+}
+
 static void arrange_children(enum sway_container_layout layout, list_t *children,
 		struct sway_container *active, struct blacksway_scene_tree *content,
 		int width, int height, int gaps) {
@@ -310,6 +330,12 @@ static void arrange_children(enum sway_container_layout layout, list_t *children
 			bool activated = child == active;
 			int next_title_offset = round(w * i + w);
 
+			if (child->drag_presentation) {
+				arrange_dragged_container(child, gaps);
+				title_offset = next_title_offset;
+				continue;
+			}
+
 			arrange_title_bar(child, title_offset, -title_bar_height,
 				next_title_offset - title_offset, title_bar_height);
 			blacksway_scene_node_set_enabled(&child->border.tree->node, activated);
@@ -318,8 +344,8 @@ static void arrange_children(enum sway_container_layout layout, list_t *children
 				activated && child->blur_enabled);
 			blacksway_scene_node_set_enabled(&child->shadow->node, false);
 			blacksway_scene_node_set_enabled(&child->scene_tree->node, true);
-			blacksway_scene_node_set_position(&child->scene_tree->node, 0, title_bar_height);
 			blacksway_scene_node_reparent(&child->scene_tree->node, content);
+			blacksway_scene_node_set_position(&child->scene_tree->node, 0, title_bar_height);
 
 			int net_height = height - title_bar_height;
 			if (activated && width > 0 && net_height > 0) {
@@ -348,6 +374,12 @@ static void arrange_children(enum sway_container_layout layout, list_t *children
 			struct sway_container *child = children->items[i];
 			bool activated = child == active;
 
+			if (child->drag_presentation) {
+				arrange_dragged_container(child, gaps);
+				y += title_bar_height;
+				continue;
+			}
+
 			arrange_title_bar(child, 0, y - title_height, width, title_bar_height);
 			blacksway_scene_node_set_enabled(&child->border.tree->node, activated);
 			blacksway_scene_node_set_enabled(&child->content_tree->node, activated);
@@ -355,8 +387,8 @@ static void arrange_children(enum sway_container_layout layout, list_t *children
 				activated && child->blur_enabled);
 			blacksway_scene_node_set_enabled(&child->shadow->node, false);
 			blacksway_scene_node_set_enabled(&child->scene_tree->node, true);
-			blacksway_scene_node_set_position(&child->scene_tree->node, 0, title_height);
 			blacksway_scene_node_reparent(&child->scene_tree->node, content);
+			blacksway_scene_node_set_position(&child->scene_tree->node, 0, title_height);
 
 			int net_height = height - title_height;
 			if (activated && width > 0 && net_height > 0) {
@@ -376,12 +408,19 @@ static void arrange_children(enum sway_container_layout layout, list_t *children
 			struct sway_container *child = children->items[i];
 			int cheight = child->current.height;
 
+			if (child->drag_presentation) {
+				arrange_dragged_container(child, gaps);
+				off += cheight + gaps;
+				continue;
+			}
+
+			blacksway_scene_node_set_enabled(&child->scene_tree->node, true);
 			blacksway_scene_node_set_enabled(&child->border.tree->node, true);
 			blacksway_scene_node_set_enabled(&child->content_tree->node, true);
 			blacksway_scene_node_set_enabled(&child->blur->node,
 				child->blur_enabled);
-			blacksway_scene_node_set_position(&child->scene_tree->node, 0, off);
 			blacksway_scene_node_reparent(&child->scene_tree->node, content);
+			blacksway_scene_node_set_position(&child->scene_tree->node, 0, off);
 			if (width > 0 && cheight > 0) {
 				arrange_container(child, width, cheight, true, gaps);
 				off += cheight + gaps;
@@ -395,12 +434,19 @@ static void arrange_children(enum sway_container_layout layout, list_t *children
 			struct sway_container *child = children->items[i];
 			int cwidth = child->current.width;
 
+			if (child->drag_presentation) {
+				arrange_dragged_container(child, gaps);
+				off += cwidth + gaps;
+				continue;
+			}
+
+			blacksway_scene_node_set_enabled(&child->scene_tree->node, true);
 			blacksway_scene_node_set_enabled(&child->border.tree->node, true);
 			blacksway_scene_node_set_enabled(&child->content_tree->node, true);
 			blacksway_scene_node_set_enabled(&child->blur->node,
 				child->blur_enabled);
-			blacksway_scene_node_set_position(&child->scene_tree->node, off, 0);
 			blacksway_scene_node_reparent(&child->scene_tree->node, content);
+			blacksway_scene_node_set_position(&child->scene_tree->node, off, 0);
 			if (cwidth > 0 && height > 0) {
 				arrange_container(child, cwidth, height, true, gaps);
 				off += cwidth + gaps;
@@ -656,6 +702,11 @@ static void arrange_workspace_floating(struct sway_workspace *ws) {
 			continue;
 		}
 
+		if (floater->drag_presentation) {
+			arrange_dragged_container(floater, ws->gaps_inner);
+			continue;
+		}
+
 		if (root->fullscreen_global) {
 			if (container_is_transient_for(floater, root->fullscreen_global)) {
 				layer = root->layers.fullscreen_global;
@@ -689,17 +740,22 @@ static void arrange_children_absolute(list_t *children,
 		double origin_y, int gaps) {
 	for (int i = 0; i < children->length; i++) {
 		struct sway_container *child = children->items[i];
+		if (child->drag_presentation) {
+			arrange_dragged_container(child, gaps);
+			continue;
+		}
 		int x = round(child->current.x - origin_x);
 		int y = round(child->current.y - origin_y);
 		int child_width = child->current.width;
 		int child_height = child->current.height;
 
+		blacksway_scene_node_set_enabled(&child->scene_tree->node, true);
 		blacksway_scene_node_set_enabled(&child->border.tree->node, true);
 		blacksway_scene_node_set_enabled(&child->content_tree->node, true);
 		blacksway_scene_node_set_enabled(&child->blur->node,
 			child->blur_enabled);
-		blacksway_scene_node_set_position(&child->scene_tree->node, x, y);
 		blacksway_scene_node_reparent(&child->scene_tree->node, content);
+		blacksway_scene_node_set_position(&child->scene_tree->node, x, y);
 		if (child_width > 0 && child_height > 0) {
 			arrange_container(child, child_width, child_height, true, gaps);
 		} else {
@@ -715,6 +771,10 @@ static void arrange_children_scrolling(struct sway_workspace *ws) {
 	double viewport_bottom = viewport_top + ws->current.height;
 	for (int i = 0; i < ws->current.tiling->length; i++) {
 		struct sway_container *child = ws->current.tiling->items[i];
+		if (child->drag_presentation) {
+			arrange_dragged_container(child, ws->gaps_inner);
+			continue;
+		}
 		int x = round(child->current.x - viewport_left);
 		int y = round(child->current.y - viewport_top);
 		int child_width = child->current.width;
@@ -725,9 +785,26 @@ static void arrange_children_scrolling(struct sway_workspace *ws) {
 			child->current.y < viewport_bottom &&
 			child->current.y + child_height > viewport_top;
 		if (!visible) {
+			/* Keep the off-screen column's scene position and animation
+			 * origin in step with the strip, so when a focus change brings
+			 * it back it slides in together with the columns already on
+			 * screen instead of appearing at its destination. */
+			blacksway_scene_node_reparent(&child->scene_tree->node,
+				ws->layers.tiling);
+			blacksway_scene_node_set_position(&child->scene_tree->node,
+				x, y);
 			blacksway_scene_node_set_enabled(&child->scene_tree->node,
 				false);
 			disable_container(child);
+			sway_animation_cancel_geometry(child);
+			int cx = 0, cy = 0;
+			blacksway_scene_node_coords(&child->scene_tree->node,
+				&cx, &cy);
+			child->anim_prev_x = cx;
+			child->anim_prev_y = cy;
+			child->anim_prev_width = child_width;
+			child->anim_prev_height = child_height;
+			child->anim_prev_valid = true;
 			continue;
 		}
 		blacksway_scene_node_set_enabled(&child->border.tree->node, true);
@@ -735,16 +812,111 @@ static void arrange_children_scrolling(struct sway_workspace *ws) {
 		blacksway_scene_node_set_enabled(&child->blur->node,
 			child->blur_enabled);
 		blacksway_scene_node_set_enabled(&child->scene_tree->node, true);
-		blacksway_scene_node_set_position(&child->scene_tree->node, x, y);
 		blacksway_scene_node_reparent(&child->scene_tree->node,
 			ws->layers.tiling);
+		blacksway_scene_node_set_position(&child->scene_tree->node, x, y);
 		arrange_container(child, child_width, child_height, true,
 			ws->gaps_inner);
 	}
 }
 
+static bool current_subtree_contains(struct sway_container *con,
+		struct sway_container *target) {
+	if (con == target) {
+		return true;
+	}
+	if (con->current.children) {
+		for (int i = 0; i < con->current.children->length; ++i) {
+			struct sway_container *child = con->current.children->items[i];
+			if (current_subtree_contains(child, target)) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+static struct sway_container *current_path_child(struct sway_container *con,
+		struct sway_container *target) {
+	if (!con->current.children) {
+		return NULL;
+	}
+	for (int i = 0; i < con->current.children->length; ++i) {
+		struct sway_container *child = con->current.children->items[i];
+		if (current_subtree_contains(child, target)) {
+			return child;
+		}
+	}
+	return NULL;
+}
+
+static void arrange_tile_cover_node(struct sway_container *con,
+		struct blacksway_scene_tree *content, int x, int y,
+		int width, int height, struct sway_container *cover, int gaps) {
+	blacksway_scene_node_set_enabled(&con->scene_tree->node, true);
+	blacksway_scene_node_set_enabled(&con->border.tree->node, true);
+	blacksway_scene_node_set_enabled(&con->content_tree->node, true);
+	blacksway_scene_node_set_enabled(&con->blur->node,
+		con->blur_enabled);
+	blacksway_scene_node_set_enabled(&con->shadow->node, false);
+	if (!con->view) {
+		blacksway_scene_node_set_enabled(&con->title_bar.tree->node, false);
+	}
+	blacksway_scene_node_reparent(&con->scene_tree->node, content);
+	blacksway_scene_node_set_position(&con->scene_tree->node, x, y);
+
+	if (con == cover || !con->current.children) {
+		arrange_container(con, width, height, true, gaps);
+		return;
+	}
+
+	struct sway_container *next = current_path_child(con, cover);
+	for (int i = 0; i < con->current.children->length; ++i) {
+		struct sway_container *child = con->current.children->items[i];
+		if (child == next) {
+			continue;
+		}
+		blacksway_scene_node_set_enabled(&child->scene_tree->node, false);
+		disable_container(child);
+	}
+	if (next) {
+		arrange_tile_cover_node(next, con->content_tree, 0, 0,
+			width, height, cover, gaps);
+	}
+	blacksway_scene_effect_set_size(con->effect, width, height);
+	blacksway_scene_effect_autosize(con->effect);
+}
+
+static bool arrange_workspace_tile_cover(struct sway_workspace *ws,
+		int width, int height) {
+	struct sway_container *cover = ws->current.maximized;
+	if (!cover || !cover->view) {
+		return false;
+	}
+	struct sway_container *top = NULL;
+	for (int i = 0; i < ws->current.tiling->length; ++i) {
+		struct sway_container *child = ws->current.tiling->items[i];
+		if (current_subtree_contains(child, cover)) {
+			top = child;
+			continue;
+		}
+		blacksway_scene_node_set_enabled(&child->scene_tree->node, false);
+		disable_container(child);
+	}
+	if (!top) {
+		return false;
+	}
+	arrange_tile_cover_node(top, ws->layers.tiling, 0, 0,
+		width, height, cover, ws->gaps_inner);
+	return true;
+}
+
 static void arrange_workspace_tiling(struct sway_workspace *ws,
 		int width, int height) {
+	if (ws->current.layout_state.mode != SWAY_LAYOUT_SCROLLING &&
+			arrange_workspace_tile_cover(ws, width, height)) {
+		return;
+	}
 	if (ws->current.layout_state.mode == SWAY_LAYOUT_MASTER) {
 		arrange_children_absolute(ws->current.tiling, ws->layers.tiling,
 			ws->current.x, ws->current.y, ws->gaps_inner);

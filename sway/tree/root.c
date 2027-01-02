@@ -11,6 +11,7 @@
 #include "sway/scene_descriptor.h"
 #include "sway/tree/arrange.h"
 #include "sway/tree/container.h"
+#include "sway/tree/maximize.h"
 #include "sway/tree/root.h"
 #include "sway/tree/workspace.h"
 #include "sway/animation.h"
@@ -115,6 +116,7 @@ void root_scratchpad_add_container(struct sway_container *con, struct sway_works
 	if (con->pending.fullscreen_mode != FULLSCREEN_NONE) {
 		container_fullscreen_disable(con);
 	}
+	container_clear_maximized(con);
 
 	// When a tiled window is sent to scratchpad, center and resize it.
 	if (!container_is_floating(con)) {
@@ -229,6 +231,7 @@ void root_scratchpad_hide(struct sway_container *con) {
 
 	disable_fullscreen(con, NULL);
 	container_for_each_child(con, disable_fullscreen, NULL);
+	container_clear_maximized(con);
 	container_detach(con);
 	arrange_workspace(ws);
 	if (&con->node == focus || node_has_ancestor(focus, &con->node)) {

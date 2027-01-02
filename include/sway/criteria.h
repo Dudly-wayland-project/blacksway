@@ -27,6 +27,7 @@ enum window_rule_property {
 	WINDOW_RULE_DEFAULT_FLOATING_SIZE_RELATIVE,
 	WINDOW_RULE_DEFAULT_POSITION,
 	WINDOW_RULE_DEFAULT_FULLSCREEN,
+	WINDOW_RULE_DEFAULT_MAXIMIZE,
 	WINDOW_RULE_DEFAULT_STICKY,
 	WINDOW_RULE_DEFAULT_FOCUSED,
 	WINDOW_RULE_DEFAULT_SCRATCHPAD,
@@ -53,6 +54,8 @@ struct sway_window_rule_state {
 	enum window_rule_position position;
 	bool has_fullscreen;
 	bool fullscreen;
+	bool has_maximize;
+	bool maximize;
 	bool has_sticky;
 	bool sticky;
 	bool has_focused;

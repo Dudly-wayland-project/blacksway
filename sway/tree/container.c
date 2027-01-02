@@ -20,6 +20,7 @@
 #include "sway/output.h"
 #include "sway/server.h"
 #include "sway/tree/arrange.h"
+#include "sway/tree/maximize.h"
 #include "sway/tree/view.h"
 #include "sway/tree/workspace.h"
 #include "sway/xdg_decoration.h"
@@ -652,6 +653,7 @@ void container_destroy(struct sway_container *con) {
 }
 
 void container_begin_destroy(struct sway_container *con) {
+	container_detach_maximize_cleanup(con);
 	if (con->view) {
 		ipc_event_window(con, "close");
 	}
@@ -1105,6 +1107,7 @@ void container_set_resizing(struct sway_container *con, bool resizing) {
 		return;
 	}
 
+	con->interactive_transform = resizing;
 	if (con->view) {
 		if (con->view->impl->set_resizing) {
 			con->view->impl->set_resizing(con->view, resizing);
@@ -1121,6 +1124,7 @@ void container_set_floating(struct sway_container *container, bool enable) {
 	if (container_is_floating(container) == enable) {
 		return;
 	}
+	container_clear_maximized(container);
 
 	struct sway_seat *seat = input_manager_current_seat();
 	struct sway_workspace *workspace = container->pending.workspace;
@@ -1654,6 +1658,9 @@ void container_insert_child(struct sway_container *parent,
 	if (child->pending.workspace) {
 		container_detach(child);
 	}
+	if (parent->pending.workspace) {
+		container_clear_classic_maximized_workspace(parent->pending.workspace);
+	}
 	list_insert(parent->pending.children, i, child);
 	child->pending.parent = parent;
 	child->pending.workspace = parent->pending.workspace;
@@ -1666,6 +1673,9 @@ void container_add_sibling(struct sway_container *fixed,
 		struct sway_container *active, bool after) {
 	if (active->pending.workspace) {
 		container_detach(active);
+	}
+	if (fixed->pending.workspace) {
+		container_clear_classic_maximized_workspace(fixed->pending.workspace);
 	}
 	list_t *siblings = container_get_siblings(fixed);
 	int index = list_find(siblings, fixed);
@@ -1682,6 +1692,9 @@ void container_add_child(struct sway_container *parent,
 	if (child->pending.workspace) {
 		container_detach(child);
 	}
+	if (parent->pending.workspace) {
+		container_clear_classic_maximized_workspace(parent->pending.workspace);
+	}
 	list_add(parent->pending.children, child);
 	child->pending.parent = parent;
 	child->pending.workspace = parent->pending.workspace;
@@ -1693,6 +1706,7 @@ void container_add_child(struct sway_container *parent,
 }
 
 void container_detach(struct sway_container *child) {
+	container_detach_maximize_cleanup(child);
 	if (child->pending.fullscreen_mode == FULLSCREEN_WORKSPACE) {
 		child->pending.workspace->fullscreen = NULL;
 	}
@@ -1725,6 +1739,7 @@ void container_detach(struct sway_container *child) {
 
 void container_replace(struct sway_container *container,
 		struct sway_container *replacement) {
+	container_replace_maximize_cleanup(container, replacement);
 	enum sway_fullscreen_mode fullscreen = container->pending.fullscreen_mode;
 	bool scratchpad = container->scratchpad;
 	struct sway_workspace *ws = NULL;
@@ -2064,6 +2079,9 @@ void container_swap(struct sway_container *con1, struct sway_container *con2) {
 
 	sway_log(SWAY_DEBUG, "Swapping containers %zu and %zu",
 			con1->node.id, con2->node.id);
+
+	container_clear_maximized(con1);
+	container_clear_maximized(con2);
 
 	bool scratch1 = con1->scratchpad;
 	bool hidden1 = container_is_scratchpad_hidden(con1);

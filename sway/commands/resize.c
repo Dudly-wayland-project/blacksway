@@ -9,6 +9,7 @@
 #include "sway/commands.h"
 #include "sway/tree/arrange.h"
 #include "sway/tree/layout.h"
+#include "sway/tree/maximize.h"
 #include "sway/tree/view.h"
 #include "sway/tree/workspace.h"
 #include "log.h"
@@ -208,6 +209,12 @@ cleanup:
 static struct cmd_results *resize_adjust_floating(uint32_t axis,
 		struct movement_amount *amount) {
 	struct sway_container *con = config->handler_context.container;
+	if (container_is_floating_or_child(con)) {
+		struct sway_container *floater = container_toplevel_ancestor(con);
+		if (floater->pending.maximized || floater->has_maximize_restore) {
+			container_restore_maximized_floating(floater);
+		}
+	}
 	int grow_width = 0, grow_height = 0;
 
 	if (is_horizontal(axis)) {
@@ -268,6 +275,9 @@ static struct cmd_results *resize_adjust_tiled(uint32_t axis,
 
 	if (container_is_scratchpad_hidden_or_child(current)) {
 		return cmd_results_new(CMD_FAILURE, "Cannot resize a hidden scratchpad container");
+	}
+	if (container_is_maximized_target(current)) {
+		container_restore_maximized_for_resize(current);
 	}
 
 	if (amount->unit == MOVEMENT_UNIT_DEFAULT) {
@@ -340,6 +350,9 @@ static struct cmd_results *resize_set_tiled(struct sway_container *con,
 	if (container_is_scratchpad_hidden_or_child(con)) {
 		return cmd_results_new(CMD_FAILURE, "Cannot resize a hidden scratchpad container");
 	}
+	if (container_is_maximized_target(con)) {
+		container_restore_maximized_for_resize(con);
+	}
 
 	if (width->amount) {
 		if (width->unit == MOVEMENT_UNIT_PPT ||
@@ -391,6 +404,12 @@ static struct cmd_results *resize_set_tiled(struct sway_container *con,
  */
 static struct cmd_results *resize_set_floating(struct sway_container *con,
 		struct movement_amount *width, struct movement_amount *height) {
+	if (container_is_floating_or_child(con)) {
+		struct sway_container *floater = container_toplevel_ancestor(con);
+		if (floater->pending.maximized || floater->has_maximize_restore) {
+			container_restore_maximized_floating(floater);
+		}
+	}
 	int min_width, max_width, min_height, max_height, grow_width = 0, grow_height = 0;
 	floating_calculate_constraints(&min_width, &max_width,
 			&min_height, &max_height);

@@ -17,6 +17,7 @@
 #include "sway/server.h"
 #include "sway/tree/arrange.h"
 #include "sway/tree/container.h"
+#include "sway/tree/maximize.h"
 #include "sway/tree/node.h"
 #include "sway/tree/view.h"
 #include "sway/tree/workspace.h"
@@ -915,6 +916,7 @@ static void set_workspace(struct sway_container *container, void *data) {
 
 static void workspace_attach_tiling(struct sway_workspace *ws,
 		struct sway_container *con) {
+	container_clear_classic_maximized_workspace(ws);
 	list_add(ws->tiling, con);
 	con->pending.workspace = ws;
 	container_for_each_child(con, set_workspace, NULL);
@@ -977,6 +979,7 @@ struct sway_container *workspace_add_tiling(struct sway_workspace *workspace,
 	if (config->default_layout != L_NONE) {
 		con = container_split(con, config->default_layout);
 	}
+	container_clear_classic_maximized_workspace(workspace);
 	list_add(workspace->tiling, con);
 	con->pending.workspace = workspace;
 	container_for_each_child(con, set_workspace, NULL);
@@ -1002,6 +1005,7 @@ void workspace_add_floating(struct sway_workspace *workspace,
 
 void workspace_insert_tiling_direct(struct sway_workspace *workspace,
 		struct sway_container *con, int index) {
+	container_clear_classic_maximized_workspace(workspace);
 	list_insert(workspace->tiling, index, con);
 	con->pending.workspace = workspace;
 	container_for_each_child(con, set_workspace, NULL);

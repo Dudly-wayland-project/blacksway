@@ -52,6 +52,17 @@ struct sway_animation {
 static struct wl_list animations;
 static bool animations_initialized;
 static uint64_t next_animation_id = 1;
+static unsigned interactive_geometry_depth;
+
+void sway_animation_begin_interactive(void) {
+	interactive_geometry_depth++;
+}
+
+void sway_animation_end_interactive(void) {
+	if (interactive_geometry_depth > 0) {
+		interactive_geometry_depth--;
+	}
+}
 
 static double now_ms(void) {
 	struct timespec ts;
@@ -991,8 +1002,10 @@ void sway_animation_container_arranged(struct sway_container *con,
 		con->anim_prev_valid = true;
 		return;
 	}
-	double dx = con->anim_prev_x - gx;
-	double dy = con->anim_prev_y - gy;
+	double old_x = con->anim_prev_x;
+	double old_y = con->anim_prev_y;
+	double dx = old_x - gx;
+	double dy = old_y - gy;
 	int old_w = con->anim_prev_width;
 	int old_h = con->anim_prev_height;
 	con->anim_prev_x = gx;
@@ -1000,6 +1013,11 @@ void sway_animation_container_arranged(struct sway_container *con,
 	con->anim_prev_width = width;
 	con->anim_prev_height = height;
 
+	if (interactive_geometry_depth > 0 || con->interactive_transform ||
+			con->drag_presentation) {
+		sway_animation_cancel_geometry(con);
+		return;
+	}
 	if (!config || !config->animations_enabled || con->open_animation ||
 			con->current.fullscreen_mode != FULLSCREEN_NONE ||
 			con->pending.fullscreen_mode != FULLSCREEN_NONE) {
@@ -1010,6 +1028,15 @@ void sway_animation_container_arranged(struct sway_container *con,
 		(old_w != width || old_h != height);
 	bool animate_move = moved && con->window_animation_move.enabled;
 	bool animate_resize = resized && con->window_animation_resize.enabled;
+	/* Scaling is centered on the new bounds, so a combined move+resize
+	 * animation must translate by the change in center, not by the change in
+	 * top-left. For a same-size move these are equal; for a centered resize
+	 * such as scrolling-column maximize the top-left delta would double-count
+	 * the scaling and pin one edge to its final position. */
+	double center_dx = (old_x + old_w / 2.0) -
+		(gx + width / 2.0);
+	double center_dy = (old_y + old_h / 2.0) -
+		(gy + height / 2.0);
 	if (!animate_move && !animate_resize) {
 		return;
 	}
@@ -1024,8 +1051,12 @@ void sway_animation_container_arranged(struct sway_container *con,
 	}
 	anim->event = animate_move ? SWAY_ANIM_WINDOWS_MOVE :
 		SWAY_ANIM_WINDOWS_RESIZE;
-	anim->move_dx = animate_move ? dx : 0.0;
-	anim->move_dy = animate_move ? dy : 0.0;
+	/* Without a resize animation the scale is fixed at 1, so a move must use
+	 * the top-left delta; with scaling active it must use the center delta. */
+	double move_offset_x = animate_resize ? center_dx : dx;
+	double move_offset_y = animate_resize ? center_dy : dy;
+	anim->move_dx = animate_move ? move_offset_x : 0.0;
+	anim->move_dy = animate_move ? move_offset_y : 0.0;
 	anim->resize_sx = animate_resize && width > 0 ?
 		(double)old_w / (double)width : 1.0;
 	anim->resize_sy = animate_resize && height > 0 ?

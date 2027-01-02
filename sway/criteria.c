@@ -518,6 +518,10 @@ static void window_rule_apply_state(struct criteria *criteria,
 		state->has_fullscreen = true;
 		state->fullscreen = criteria->window_rule_bool;
 		break;
+	case WINDOW_RULE_DEFAULT_MAXIMIZE:
+		state->has_maximize = true;
+		state->maximize = criteria->window_rule_bool;
+		break;
 	case WINDOW_RULE_DEFAULT_STICKY:
 		state->has_sticky = true;
 		state->sticky = criteria->window_rule_bool;

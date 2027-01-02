@@ -15,6 +15,7 @@
 #include "sway/tree/arrange.h"
 #include "sway/tree/container.h"
 #include "sway/tree/layout.h"
+#include "sway/tree/maximize.h"
 #include "sway/tree/root.h"
 #include "sway/tree/workspace.h"
 #include "stringop.h"
@@ -201,6 +202,7 @@ static void container_move_to_workspace(struct sway_container *container,
 	if (container->pending.workspace == workspace) {
 		return;
 	}
+	container_clear_maximized(container);
 	struct sway_workspace *old_workspace = container->pending.workspace;
 	if (container_is_floating(container)) {
 		struct sway_output *old_output = container->pending.workspace->output;
@@ -691,6 +693,10 @@ static struct cmd_results *cmd_move_in_direction(
 			return cmd_results_new(CMD_FAILURE,
 					"Cannot move fullscreen floating container");
 		}
+		if (container->pending.maximized || container->has_maximize_restore) {
+			container_restore_maximized_floating(
+				container_toplevel_ancestor(container));
+		}
 		double lx = container->pending.x;
 		double ly = container->pending.y;
 		switch (direction) {
@@ -709,6 +715,9 @@ static struct cmd_results *cmd_move_in_direction(
 		}
 		container_floating_move_to(container, lx, ly);
 		return cmd_results_new(CMD_SUCCESS, NULL);
+	}
+	if (container_is_maximized_target(container)) {
+		container_restore_maximized_for_move(container);
 	}
 	struct sway_workspace *old_ws = container->pending.workspace;
 	struct sway_container *old_parent = container->pending.parent;
@@ -841,6 +850,10 @@ static struct cmd_results *cmd_move_to_position(int argc, char **argv) {
 	}
 	if (!argc) {
 		return cmd_results_new(CMD_INVALID, "%s", expected_position_syntax);
+	}
+	if (container->pending.maximized || container->has_maximize_restore) {
+		container_restore_maximized_floating(
+			container_toplevel_ancestor(container));
 	}
 	if (strcmp(argv[0], "cursor") == 0 || strcmp(argv[0], "mouse") == 0 ||
 			strcmp(argv[0], "pointer") == 0) {

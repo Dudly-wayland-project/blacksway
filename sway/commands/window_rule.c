@@ -57,6 +57,9 @@ struct cmd_results *cmd_window_rule(int argc, char **argv) {
 	} else if (strcmp(property, "default_fullscreen") == 0) {
 		criteria->window_rule_property = WINDOW_RULE_DEFAULT_FULLSCREEN;
 		error = rule_bool(criteria, argc, argv);
+	} else if (strcmp(property, "default_maximize") == 0) {
+		criteria->window_rule_property = WINDOW_RULE_DEFAULT_MAXIMIZE;
+		error = rule_bool(criteria, argc, argv);
 	} else if (strcmp(property, "default_sticky") == 0) {
 		criteria->window_rule_property = WINDOW_RULE_DEFAULT_STICKY;
 		error = rule_bool(criteria, argc, argv);
