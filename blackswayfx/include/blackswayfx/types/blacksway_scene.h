@@ -284,6 +284,8 @@ struct blacksway_scene_blur {
 
 	struct fx_corner_radii corners;
 	struct clipped_region clipped_region;
+	bool region_set;
+	pixman_region32_t region;
 
 	float strength;
 	float alpha;
@@ -871,6 +873,8 @@ void blacksway_scene_blur_set_animation(struct blacksway_scene_blur *blur,
  */
 void blacksway_scene_blur_set_clipped_region(struct blacksway_scene_blur *blur,
 		struct clipped_region clipped_region);
+void blacksway_scene_blur_set_region(struct blacksway_scene_blur *blur,
+		const pixman_region32_t *region);
 
 /**
  * If this node represents a blacksway_scene_optimized_blur node, that node will

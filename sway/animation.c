@@ -1418,6 +1418,10 @@ static void start_container_snapshot(struct sway_container *con,
 					con->blur->corners);
 				blacksway_scene_blur_set_clipped_region(blur_clone,
 					con->blur->clipped_region);
+				if (con->blur->region_set) {
+					blacksway_scene_blur_set_region(blur_clone,
+						&con->blur->region);
+				}
 				blacksway_scene_blur_set_alpha(blur_clone,
 					con->blur->alpha);
 				blacksway_scene_blur_set_strength(blur_clone,
@@ -1637,6 +1641,10 @@ void sway_animation_start_layer(struct sway_layer_surface *surface,
 					surface->blur_node->corners);
 				blacksway_scene_blur_set_clipped_region(blur_clone,
 					surface->blur_node->clipped_region);
+				if (surface->blur_node->region_set) {
+					blacksway_scene_blur_set_region(blur_clone,
+						&surface->blur_node->region);
+				}
 				blacksway_scene_blur_set_alpha(blur_clone,
 					surface->blur_node->alpha);
 				blacksway_scene_blur_set_strength(blur_clone,

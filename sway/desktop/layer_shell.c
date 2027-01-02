@@ -15,6 +15,7 @@
 #include "sway/input/input-manager.h"
 #include "sway/input/seat.h"
 #include "sway/layer_criteria.h"
+#include "sway/background_effect_v1.h"
 #include "sway/layers.h"
 #include "sway/output.h"
 #include "sway/server.h"
@@ -149,11 +150,19 @@ void layer_configure_surface_effects(struct sway_layer_surface *surface,
 
 	if (surface->blur_node) {
 		struct blacksway_scene_blur *blur = surface->blur_node;
+		const pixman_region32_t *blur_region = NULL;
+		bool has_blur_region = sway_background_effect_get_blur_region(
+			surface->layer_surface->surface, &blur_region);
 		blacksway_scene_node_set_enabled(&blur->node,
 			surface->blur_enabled);
 		blacksway_scene_blur_set_size(blur, width, height);
+		// A client-provided blur region already carries its own rounded or
+		// concave shape. Do not apply the rule's rectangular corner radius on
+		// top of it, and clip the blur node to the requested region.
 		blacksway_scene_blur_set_corner_radii(blur,
-			corner_radii_all(corner_radius));
+			corner_radii_all(has_blur_region ? 0 : corner_radius));
+		blacksway_scene_blur_set_region(blur,
+			has_blur_region ? blur_region : NULL);
 		blacksway_scene_blur_set_should_only_blur_bottom_layer(blur,
 			surface->blur_xray);
 		if (buffer) {

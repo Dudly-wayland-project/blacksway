@@ -990,8 +990,10 @@ The default colors are:
 	At least one effect must be provided. The namespace can be obtained from
 	*swaymsg -t get_outputs*. _layer-namespace_ accepts shell-style wildcards
 	such as * and ?. Multiple matching rules are applied in configuration
-	order; a later rule only overrides the effects it specifies. Surfaces in
-	the _background_ layer cannot use these effects.
+	order; a later rule only overrides the effects it specifies. When a client
+	provides a blur region through the background-effect protocol, the blur is
+	clipped to that region. Surfaces in the _background_ layer cannot use these
+	effects.
 
 	Effects:
 	- *blur* <enable|disable>

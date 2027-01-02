@@ -58,6 +58,7 @@
 #include "config.h"
 #include "list.h"
 #include "log.h"
+#include "sway/background_effect_v1.h"
 #include "sway/config.h"
 #include "sway/desktop/idle_inhibit_v1.h"
 #include "sway/input/input-manager.h"
@@ -832,6 +833,7 @@ void server_fini(struct sway_server *server) {
 	sway_xwayland_xsettings_fini();
 	sway_xwayland_outputs_fini();
 #endif
+	sway_background_effect_manager_fini();
 	sway_dmabuf_implicit_barrier_fini();
 	wl_display_destroy_clients(server->wl_display);
 	wlr_backend_destroy(server->backend);
@@ -872,6 +874,8 @@ bool server_start(struct sway_server *server) {
 	if (config->primary_selection) {
 		wlr_primary_selection_v1_device_manager_create(server->wl_display);
 	}
+
+	sway_background_effect_manager_create(server->wl_display);
 
 	sway_log(SWAY_INFO, "Starting backend on wayland display '%s'",
 			server->socket);

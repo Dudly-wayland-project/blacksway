@@ -466,6 +466,7 @@ void blacksway_scene_node_destroy(struct blacksway_scene_node *node) {
 	} else if (node->type == BLACKSWAY_SCENE_NODE_BLUR) {
 		struct blacksway_scene_blur *blur = blacksway_scene_blur_from_node(node);
 		linked_node_destroy(&blur->transparency_mask_source);
+		pixman_region32_fini(&blur->region);
 	}
 
 	assert(wl_list_empty(&node->events.destroy.listener_list));
@@ -1494,6 +1495,7 @@ struct blacksway_scene_blur *blacksway_scene_blur_create(struct blacksway_scene_
 	blur->noise = -1.0f;
 	blur->saturation = -1.0f;
 	blur->clipped_region = (struct clipped_region){0};
+	pixman_region32_init(&blur->region);
 	blur->corners = corner_radii_all(0);
 	blur->should_only_blur_bottom_layer = false;
 	blur->transparency_mask_source = linked_node_init();
@@ -1635,6 +1637,29 @@ void blacksway_scene_blur_set_clipped_region(struct blacksway_scene_blur *blur,
 	}
 
 	blur->clipped_region = clipped_region;
+	scene_node_update(&blur->node, NULL);
+}
+
+void blacksway_scene_blur_set_region(struct blacksway_scene_blur *blur,
+		const pixman_region32_t *region) {
+	if (!blur) {
+		return;
+	}
+	if (!region) {
+		if (!blur->region_set) {
+			return;
+		}
+		blur->region_set = false;
+		pixman_region32_clear(&blur->region);
+		scene_node_update(&blur->node, NULL);
+		return;
+	}
+	if (blur->region_set &&
+			pixman_region32_equal(&blur->region, region)) {
+		return;
+	}
+	blur->region_set = true;
+	pixman_region32_copy(&blur->region, region);
 	scene_node_update(&blur->node, NULL);
 }
 
@@ -3452,6 +3477,22 @@ static void scene_entry_render(struct render_list_entry *entry, const struct ren
 	pixman_region32_translate(&render_region, -data->logical.x, -data->logical.y);
 	logical_to_buffer_coords(&render_region, data, true);
 	pixman_region32_intersect(&render_region, &render_region, &data->damage);
+	if (node->type == BLACKSWAY_SCENE_NODE_BLUR) {
+		struct blacksway_scene_blur *blur =
+			blacksway_scene_blur_from_node(node);
+		if (blur->region_set) {
+			pixman_region32_t clip;
+			pixman_region32_init(&clip);
+			pixman_region32_copy(&clip, &blur->region);
+			pixman_region32_translate(&clip,
+				entry->x - data->logical.x,
+				entry->y - data->logical.y);
+			logical_to_buffer_coords(&clip, data, true);
+			pixman_region32_intersect(&render_region,
+				&render_region, &clip);
+			pixman_region32_fini(&clip);
+		}
+	}
 	if (pixman_region32_empty(&render_region)) {
 		pixman_region32_fini(&render_region);
 		return;
