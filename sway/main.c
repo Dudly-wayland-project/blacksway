@@ -3,6 +3,7 @@
 #include <pthread.h>
 #include <signal.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,6 +27,19 @@
 #include "log.h"
 #include "stringop.h"
 #include "util.h"
+
+#if defined(SWAY_USE_JEMALLOC)
+#include <jemalloc/jemalloc.h>
+__attribute__((visibility("default")))
+const char *malloc_conf =
+	"background_thread:true,narenas:2,"
+	"dirty_decay_ms:1000,muzzy_decay_ms:5000,"
+	"lg_tcache_max:12,thp:never";
+#define SWAY_STRINGIFY_HELPER(x) #x
+#define SWAY_STRINGIFY(x) SWAY_STRINGIFY_HELPER(x)
+#elif defined(__GLIBC__)
+#include <malloc.h>
+#endif
 
 static bool terminate_request = false;
 static int exit_value = 0;
@@ -224,7 +238,61 @@ static const char usage[] =
 	"      --get-socketpath   Gets the IPC socket path and prints it, then exits.\n"
 	"\n";
 
+#if defined(SWAY_USE_JEMALLOC)
+static void jemalloc_report_and_purge(void) {
+	const char *version = NULL;
+	size_t version_size = sizeof(version);
+	(void)mallctl("version", &version, &version_size, NULL, 0);
+
+	unsigned narenas = 0;
+	size_t narenas_size = sizeof(narenas);
+	(void)mallctl("opt.narenas", &narenas, &narenas_size, NULL, 0);
+
+	size_t dirty_decay = 0;
+	size_t dirty_decay_size = sizeof(dirty_decay);
+	(void)mallctl("opt.dirty_decay_ms", &dirty_decay,
+		&dirty_decay_size, NULL, 0);
+
+	uint64_t allocated_before = 0;
+	uint64_t allocated_after = 0;
+	size_t allocated_size = sizeof(allocated_before);
+	bool interposed = false;
+	if (mallctl("thread.allocated", &allocated_before, &allocated_size,
+			NULL, 0) == 0) {
+		void *volatile probe = malloc(64);
+		if (probe) {
+			((volatile char *)probe)[0] = 1;
+			free((void *)probe);
+		}
+		allocated_size = sizeof(allocated_after);
+		if (mallctl("thread.allocated", &allocated_after, &allocated_size,
+				NULL, 0) == 0) {
+			interposed = allocated_after > allocated_before;
+		}
+	}
+
+	sway_log(SWAY_INFO, "jemalloc %s: narenas=%u dirty_decay_ms=%zu "
+		"malloc_interposed=%s", version ? version : "unknown",
+		narenas, dirty_decay, interposed ? "yes" : "no");
+	if (!interposed) {
+		sway_log(SWAY_ERROR, "jemalloc is linked but does not interpose "
+			"malloc; heap settings are not active");
+	}
+	if (mallctl("arena." SWAY_STRINGIFY(MALLCTL_ARENAS_ALL) ".purge",
+			NULL, NULL, NULL, 0) != 0) {
+		sway_log(SWAY_INFO, "Failed to purge jemalloc arenas");
+	}
+}
+#elif defined(__GLIBC__)
+static void glibc_heap_tune(void) {
+	mallopt(M_ARENA_MAX, 2);
+}
+#endif
+
 int main(int argc, char **argv) {
+#if defined(__GLIBC__) && !defined(SWAY_USE_JEMALLOC)
+	glibc_heap_tune();
+#endif
 	bool verbose = false, debug = false, validate = false, allow_unsupported_gpu = false;
 
 	char *config_path = NULL;
@@ -397,6 +465,12 @@ int main(int argc, char **argv) {
 	if (!sway_config_watcher_init()) {
 		sway_log(SWAY_ERROR, "Automatic config reload is unavailable");
 	}
+
+#if defined(SWAY_USE_JEMALLOC)
+	jemalloc_report_and_purge();
+#elif defined(__GLIBC__)
+	malloc_trim(0);
+#endif
 
 	server_run(&server);
 

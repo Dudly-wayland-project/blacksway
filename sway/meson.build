@@ -294,6 +294,7 @@ sway_deps = [
 	xkbcommon,
 	xcb,
 	xcb_icccm,
+	jemalloc_dep,
 ]
 
 if wlroots_features['xwayland']
@@ -314,6 +315,7 @@ executable(
 	sway_sources + wl_protos_src,
 	include_directories: [sway_inc],
 	dependencies: sway_deps,
+	link_args: jemalloc_link_args,
 	link_with: [lib_sway_common],
 	install: true
 )

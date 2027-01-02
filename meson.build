@@ -60,6 +60,26 @@ endforeach
 
 null_dep = dependency('', required: false)
 
+jemalloc_option = get_option('jemalloc')
+is_glibc = cc.get_define('__GLIBC__', prefix: '#include <features.h>') != ''
+if jemalloc_option.enabled() and not is_glibc
+	error('jemalloc support requires glibc')
+endif
+
+jemalloc_dep = null_dep
+jemalloc_link_args = []
+if is_glibc
+	jemalloc_dep = dependency('jemalloc', required: jemalloc_option)
+endif
+if jemalloc_dep.found()
+	add_project_arguments('-DSWAY_USE_JEMALLOC=1', language: 'c')
+	if cc.has_link_argument('-Wl,--export-dynamic-symbol=malloc_conf')
+		jemalloc_link_args += '-Wl,--export-dynamic-symbol=malloc_conf'
+	else
+		jemalloc_link_args += '-rdynamic'
+	endif
+endif
+
 jsonc = dependency('json-c', version: '>=0.13')
 pcre2 = dependency('libpcre2-8')
 wayland_server = dependency('wayland-server', version: '>=1.21.0')
