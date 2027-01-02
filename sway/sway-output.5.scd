@@ -74,9 +74,11 @@ must be separated by one space. For example:
 	Scales the specified output by the specified scale _factor_. An integer is
 	recommended, but fractional values are also supported. You may be better
 	served by setting an integer scale factor and adjusting the font size of
-	your applications to taste. HiDPI isn't supported with Xwayland clients
-	(windows will blur). A fractional scale may be slightly adjusted to match
-	requirements of the protocol.
+	your applications to taste. Xwayland clients are exposed at the output's
+	native pixel resolution and scaled back to layout units, so they render
+	sharply; their own toolkit must apply interface scaling to avoid appearing
+	small. A fractional scale may be slightly adjusted to match requirements
+	of the protocol.
 
 *output* <name> scale_filter linear|nearest|smart
 	Indicates how to scale application buffers that are rendered at a scale

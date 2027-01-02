@@ -1,4 +1,5 @@
 #include <float.h>
+#include <math.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <wayland-server-core.h>
@@ -21,6 +22,7 @@
 #include "sway/server.h"
 #include "sway/tree/view.h"
 #include "sway/tree/workspace.h"
+#include "sway/xwayland_scale.h"
 
 static const char *atom_map[ATOM_LAST] = {
 	[NET_WM_WINDOW_TYPE_NORMAL] = "_NET_WM_WINDOW_TYPE_NORMAL",
@@ -50,8 +52,18 @@ static void unmanaged_handle_set_geometry(struct wl_listener *listener, void *da
 	struct sway_xwayland_unmanaged *surface =
 		wl_container_of(listener, surface, set_geometry);
 	struct wlr_xwayland_surface *xsurface = surface->wlr_xwayland_surface;
+	struct sway_xwayland_region region =
+		sway_xwayland_region_at_x(xsurface->x, xsurface->y);
 
-	blacksway_scene_node_set_position(&surface->surface_scene->buffer->node, xsurface->x, xsurface->y);
+	surface->scale = region.scale;
+	if (surface->surface_scene) {
+		blacksway_scene_surface_set_scale(surface->surface_scene,
+			region.scale);
+		blacksway_scene_node_set_position(
+			&surface->surface_scene->buffer->node,
+			(int)round(sway_xwayland_to_layout_x(&region, xsurface->x)),
+			(int)round(sway_xwayland_to_layout_y(&region, xsurface->y)));
+	}
 }
 
 static void unmanaged_handle_map(struct wl_listener *listener, void *data) {
@@ -63,10 +75,16 @@ static void unmanaged_handle_map(struct wl_listener *listener, void *data) {
 		xsurface->surface);
 
 	if (surface->surface_scene) {
+		struct sway_xwayland_region region =
+			sway_xwayland_region_at_x(xsurface->x, xsurface->y);
+		surface->scale = region.scale;
 		scene_descriptor_assign(&surface->surface_scene->buffer->node,
 			SWAY_SCENE_DESC_XWAYLAND_UNMANAGED, surface);
+		blacksway_scene_surface_set_scale(surface->surface_scene,
+			region.scale);
 		blacksway_scene_node_set_position(&surface->surface_scene->buffer->node,
-			xsurface->x, xsurface->y);
+			(int)round(sway_xwayland_to_layout_x(&region, xsurface->x)),
+			(int)round(sway_xwayland_to_layout_y(&region, xsurface->y)));
 
 		wl_signal_add(&xsurface->events.set_geometry, &surface->set_geometry);
 		surface->set_geometry.notify = unmanaged_handle_set_geometry;
@@ -154,6 +172,7 @@ static void unmanaged_handle_destroy(struct wl_listener *listener, void *data) {
 	wl_list_remove(&surface->destroy.link);
 	wl_list_remove(&surface->override_redirect.link);
 	wl_list_remove(&surface->request_activate.link);
+	wl_list_remove(&surface->link);
 	free(surface);
 }
 
@@ -198,6 +217,8 @@ static struct sway_xwayland_unmanaged *create_unmanaged(
 	}
 
 	surface->wlr_xwayland_surface = xsurface;
+	surface->scale = 1.0;
+	wl_list_insert(&server.xwayland.unmanaged, &surface->link);
 
 	wl_signal_add(&xsurface->events.request_configure,
 		&surface->request_configure);
@@ -223,6 +244,33 @@ static struct sway_xwayland_view *xwayland_view_from_view(
 		return NULL;
 	}
 	return (struct sway_xwayland_view *)view;
+}
+
+static void xwayland_view_apply_scale(struct sway_xwayland_view *xwayland_view,
+		double scale) {
+	xwayland_view->scale = scale;
+	if (xwayland_view->surface_tree) {
+		blacksway_scene_subsurface_tree_set_scale(
+			&xwayland_view->surface_tree->node, scale);
+	}
+	if (xwayland_view->image_capture_scene_surface) {
+		blacksway_scene_surface_set_scale(
+			xwayland_view->image_capture_scene_surface, scale);
+	}
+}
+
+static void xwayland_configure_view(struct sway_xwayland_view *xwayland_view,
+		double lx, double ly, int width, int height) {
+	struct wlr_xwayland_surface *xsurface =
+		xwayland_view->view.wlr_xwayland_surface;
+	struct sway_xwayland_region region =
+		sway_xwayland_region_at_layout(lx, ly);
+	xwayland_view_apply_scale(xwayland_view, region.scale);
+	wlr_xwayland_surface_configure(xsurface,
+		sway_xwayland_to_x_x(&region, lx),
+		sway_xwayland_to_x_y(&region, ly),
+		sway_xwayland_to_x_width(&region, width),
+		sway_xwayland_to_x_height(&region, height));
 }
 
 static const char *get_string_prop(struct sway_view *view, enum sway_view_prop prop) {
@@ -271,9 +319,7 @@ static uint32_t configure(struct sway_view *view, double lx, double ly, int widt
 	if (xwayland_view == NULL) {
 		return 0;
 	}
-	struct wlr_xwayland_surface *xsurface = view->wlr_xwayland_surface;
-
-	wlr_xwayland_surface_configure(xsurface, lx, ly, width, height);
+	xwayland_configure_view(xwayland_view, lx, ly, width, height);
 
 	// xwayland doesn't give us a serial for the configure
 	return 0;
@@ -396,6 +442,10 @@ static void destroy(struct sway_view *view) {
 
 static void get_constraints(struct sway_view *view, double *min_width,
 		double *max_width, double *min_height, double *max_height) {
+	struct sway_xwayland_view *xwayland_view = xwayland_view_from_view(view);
+	if (xwayland_view == NULL) {
+		return;
+	}
 	struct wlr_xwayland_surface *surface = view->wlr_xwayland_surface;
 	xcb_size_hints_t *size_hints = surface->size_hints;
 
@@ -407,10 +457,15 @@ static void get_constraints(struct sway_view *view, double *min_width,
 		return;
 	}
 
-	*min_width = size_hints->min_width > 0 ? size_hints->min_width : DBL_MIN;
-	*max_width = size_hints->max_width > 0 ? size_hints->max_width : DBL_MAX;
-	*min_height = size_hints->min_height > 0 ? size_hints->min_height : DBL_MIN;
-	*max_height = size_hints->max_height > 0 ? size_hints->max_height : DBL_MAX;
+	double scale = xwayland_view->scale > 0.0 ? xwayland_view->scale : 1.0;
+	*min_width = size_hints->min_width > 0 ?
+		size_hints->min_width / scale : DBL_MIN;
+	*max_width = size_hints->max_width > 0 ?
+		size_hints->max_width / scale : DBL_MAX;
+	*min_height = size_hints->min_height > 0 ?
+		size_hints->min_height / scale : DBL_MIN;
+	*max_height = size_hints->max_height > 0 ?
+		size_hints->max_height / scale : DBL_MAX;
 }
 
 static const struct sway_view_impl view_impl = {
@@ -434,10 +489,13 @@ static void handle_commit(struct wl_listener *listener, void *data) {
 	struct sway_view *view = &xwayland_view->view;
 	struct wlr_xwayland_surface *xsurface = view->wlr_xwayland_surface;
 	struct wlr_surface_state *state = &xsurface->surface->current;
+	struct sway_xwayland_region region =
+		sway_xwayland_region_at_x(xsurface->x, xsurface->y);
+	xwayland_view_apply_scale(xwayland_view, region.scale);
 
 	struct wlr_box new_geo = {0};
-	new_geo.width = state->width;
-	new_geo.height = state->height;
+	new_geo.width = sway_xwayland_to_layout_width(&region, state->width);
+	new_geo.height = sway_xwayland_to_layout_height(&region, state->height);
 
 	bool new_size = new_geo.width != view->geometry.width ||
 			new_geo.height != view->geometry.height;
@@ -457,7 +515,9 @@ static void handle_commit(struct wl_listener *listener, void *data) {
 
 	if (view->container->node.instruction) {
 		bool successful = transaction_notify_view_ready_by_geometry(view,
-				xsurface->x, xsurface->y, state->width, state->height);
+			sway_xwayland_to_layout_x(&region, xsurface->x),
+			sway_xwayland_to_layout_y(&region, xsurface->y),
+			new_geo.width, new_geo.height);
 
 		// If we saved the view and this commit isn't what we're looking for
 		// that means the user will never actually see the buffers submitted to
@@ -480,6 +540,7 @@ static void handle_destroy(struct wl_listener *listener, void *data) {
 	}
 
 	xwayland_view->view.wlr_xwayland_surface = NULL;
+	wl_list_remove(&xwayland_view->link);
 
 	wl_list_remove(&xwayland_view->destroy.link);
 	wl_list_remove(&xwayland_view->request_configure.link);
@@ -536,9 +597,14 @@ static void handle_map(struct wl_listener *listener, void *data) {
 		wl_container_of(listener, xwayland_view, map);
 	struct sway_view *view = &xwayland_view->view;
 	struct wlr_xwayland_surface *xsurface = view->wlr_xwayland_surface;
+	struct sway_xwayland_region region =
+		sway_xwayland_region_at_x(xsurface->x, xsurface->y);
+	xwayland_view_apply_scale(xwayland_view, region.scale);
 
-	view->natural_width = xsurface->width;
-	view->natural_height = xsurface->height;
+	view->natural_width =
+		sway_xwayland_to_layout_width(&region, xsurface->width);
+	view->natural_height =
+		sway_xwayland_to_layout_height(&region, xsurface->height);
 
 	// Wire up the commit listener here, because xwayland map/unmap can change
 	// the underlying wlr_surface
@@ -559,6 +625,7 @@ static void handle_map(struct wl_listener *listener, void *data) {
 
 	xwayland_view->image_capture_scene_surface =
 		blacksway_scene_surface_create(&xwayland_view->view.image_capture_scene->tree, xsurface->surface);
+	xwayland_view_apply_scale(xwayland_view, region.scale);
 
 	transaction_commit_dirty();
 }
@@ -604,9 +671,14 @@ static void handle_request_configure(struct wl_listener *listener, void *data) {
 		return;
 	}
 	if (container_is_floating(view->container)) {
-		// Respect minimum and maximum sizes
-		view->natural_width = ev->width;
-		view->natural_height = ev->height;
+		// Respect minimum and maximum sizes. Xwayland reports these in
+		// physical pixels; sway tracks layout units.
+		struct sway_xwayland_region region =
+			sway_xwayland_region_at_x(ev->x, ev->y);
+		view->natural_width =
+			sway_xwayland_to_layout_width(&region, ev->width);
+		view->natural_height =
+			sway_xwayland_to_layout_height(&region, ev->height);
 		container_floating_resize_and_center(view->container);
 
 		configure(view, view->container->pending.content_x,
@@ -842,6 +914,8 @@ struct sway_xwayland_view *create_xwayland_view(struct wlr_xwayland_surface *xsu
 		return NULL;
 	}
 	xwayland_view->view.wlr_xwayland_surface = xsurface;
+	xwayland_view->scale = 1.0;
+	wl_list_insert(&server.xwayland.views, &xwayland_view->link);
 
 	wl_signal_add(&xsurface->events.destroy, &xwayland_view->destroy);
 	xwayland_view->destroy.notify = handle_destroy;
@@ -960,4 +1034,50 @@ void handle_xwayland_ready(struct wl_listener *listener, void *data) {
 	}
 
 	xcb_disconnect(xcb_conn);
+}
+void sway_xwayland_layout_changed(void) {
+	if (!server.xwayland.wlr_xwayland) {
+		return;
+	}
+	struct sway_xwayland_view *xwayland_view;
+	wl_list_for_each(xwayland_view, &server.xwayland.views, link) {
+		struct sway_view *view = &xwayland_view->view;
+		if (!view->surface || !view->container) {
+			continue;
+		}
+		struct sway_container *con = view->container;
+		struct sway_xwayland_region region =
+			sway_xwayland_region_at_layout(
+				con->current.content_x, con->current.content_y);
+		xwayland_view_apply_scale(xwayland_view, region.scale);
+		if (view->wlr_xwayland_surface) {
+			wlr_xwayland_surface_configure(
+				view->wlr_xwayland_surface,
+				sway_xwayland_to_x_x(&region,
+					con->current.content_x),
+				sway_xwayland_to_x_y(&region,
+					con->current.content_y),
+				sway_xwayland_to_x_width(&region,
+					con->current.content_width),
+				sway_xwayland_to_x_height(&region,
+					con->current.content_height));
+		}
+	}
+	struct sway_xwayland_unmanaged *unmanaged;
+	wl_list_for_each(unmanaged, &server.xwayland.unmanaged, link) {
+		struct wlr_xwayland_surface *xsurface =
+			unmanaged->wlr_xwayland_surface;
+		if (!unmanaged->surface_scene || !xsurface) {
+			continue;
+		}
+		struct sway_xwayland_region region =
+			sway_xwayland_region_at_x(xsurface->x, xsurface->y);
+		unmanaged->scale = region.scale;
+		blacksway_scene_surface_set_scale(unmanaged->surface_scene,
+			region.scale);
+		blacksway_scene_node_set_position(
+			&unmanaged->surface_scene->buffer->node,
+			(int)round(sway_xwayland_to_layout_x(&region, xsurface->x)),
+			(int)round(sway_xwayland_to_layout_y(&region, xsurface->y)));
+	}
 }

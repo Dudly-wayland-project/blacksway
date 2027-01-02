@@ -34,6 +34,7 @@
 #include "types/fx/clipped_region.h"
 #include "types/wlr_output.h"
 #include "types/blacksway_scene.h"
+
 #include "util/array.h"
 #include "util/env.h"
 #include "util/matrix.h"
@@ -44,6 +45,19 @@
 #if WLR_HAS_XWAYLAND
 #include <wlr/xwayland/xwayland.h>
 #endif
+
+static bool scene_animation_trace_enabled(void) {
+	static int cached = -1;
+	if (cached < 0) {
+		const char *value = getenv("SWAY_ANIMATION_TRACE");
+		cached = value != NULL && (strcmp(value, "1") == 0 ||
+			strcmp(value, "yes") == 0 || strcmp(value, "true") == 0 ||
+			strcmp(value, "on") == 0 || strcmp(value, "enable") == 0) ? 1 : 0;
+	}
+	return cached == 1;
+}
+
+static uint32_t next_effect_capture_slot = 2;
 
 #define DMABUF_FEEDBACK_DEBOUNCE_FRAMES  30
 #define HIGHLIGHT_DAMAGE_FADEOUT_TIME   250
@@ -300,7 +314,7 @@ static bool scene_node_has_active_effect_ancestor(
 	for (struct blacksway_scene_node *parent = node->parent ?
 			&node->parent->node : NULL; parent; parent = parent->parent ?
 			&parent->parent->node : NULL) {
-		if (parent->type == BLACKSWAY_SCENE_NODE_EFFECT && parent->enabled) {
+		if (parent->type == BLACKSWAY_SCENE_NODE_EFFECT) {
 			struct blacksway_scene_effect *effect =
 				blacksway_scene_effect_from_node(parent);
 			if (scene_effect_is_active(effect)) {
@@ -483,6 +497,7 @@ struct blacksway_scene_effect *blacksway_scene_effect_create(
 	effect->bounds = (struct wlr_box){ .width = width, .height = height };
 	effect->capture_bounds =
 		(struct wlr_box){ .width = width, .height = height };
+	effect->capture_cache_slot = next_effect_capture_slot++;
 	wl_list_init(&effect->extra_nodes);
 	return effect;
 }
@@ -1093,8 +1108,25 @@ static void scene_node_cleanup_when_disabled(struct blacksway_scene_node *node,
  * when disabling the node. Note that reparenting the node could lead to the node
  * being reparented to a disabled super tree.
  */
+static void scene_effect_invalidate_capture_ancestors(
+		struct blacksway_scene_node *node) {
+	for (struct blacksway_scene_node *parent = node; parent;
+			parent = parent->parent ? &parent->parent->node : NULL) {
+		if (parent->type == BLACKSWAY_SCENE_NODE_EFFECT && parent->enabled) {
+			struct blacksway_scene_effect *effect =
+				blacksway_scene_effect_from_node(parent);
+			effect->capture_cache_valid = false;
+		}
+	}
+}
+
 static void scene_node_update(struct blacksway_scene_node *node,
 		pixman_region32_t *damage) {
+	// Any child content/layout update makes a parent effect's cached
+	// capture stale. An update to the effect node itself (animation geometry)
+	// intentionally does not invalidate its own capture.
+	scene_effect_invalidate_capture_ancestors(node->parent ?
+		&node->parent->node : NULL);
 	struct blacksway_scene *scene = scene_node_get_root(node);
 
 	int x, y;
@@ -2206,6 +2238,7 @@ void blacksway_scene_effect_autosize(struct blacksway_scene_effect *effect) {
 	}
 	effect->bounds = all;
 	effect->capture_bounds = captured;
+	effect->capture_cache_valid = false;
 	if (pixman_region32_not_empty(&old_region)) {
 		scene_node_update(&effect->tree.node, &old_region);
 	} else {
@@ -2330,6 +2363,7 @@ void blacksway_scene_effect_invalidate(struct blacksway_scene_effect *effect) {
 	if (!effect) {
 		return;
 	}
+	effect->capture_cache_valid = false;
 	scene_node_update(&effect->tree.node, NULL);
 }
 
@@ -2353,6 +2387,7 @@ void blacksway_scene_effect_set_animation(struct blacksway_scene_effect *effect,
 		effect->animation = *animation;
 	} else {
 		memset(&effect->animation, 0, sizeof(effect->animation));
+		effect->capture_cache_valid = false;
 	}
 	scene_effect_update_extra_skip(effect);
 	if (pixman_region32_not_empty(&old_region)) {
@@ -3093,9 +3128,44 @@ static void scene_render_effect(struct blacksway_scene_node *node,
 	if (buf_h < 1) {
 		buf_h = 1;
 	}
-	struct fx_framebuffer *raw = fx_renderer_get_effect_buffer_slot(fxr,
-		data->output->output->allocator, buf_w, buf_h, 0);
+	int capture_origin_x = entry->x + capture.x;
+	int capture_origin_y = entry->y + capture.y;
+
+	bool capture_cache = anim_active;
+	bool capture_cache_hit = false;
+	struct fx_framebuffer *raw = NULL;
+	if (capture_cache) {
+		raw = fx_renderer_get_effect_buffer_slot(fxr,
+			data->output->output->allocator, buf_w, buf_h,
+			(int)effect->capture_cache_slot);
+		if (raw) {
+			capture_cache_hit = effect->capture_cache_valid &&
+				effect->capture_cache_renderer_id == fxr->instance_id &&
+				effect->capture_cache_fb == raw &&
+				effect->capture_cache_width == capture.width &&
+				effect->capture_cache_height == capture.height &&
+				effect->capture_cache_buffer_width == buf_w &&
+				effect->capture_cache_buffer_height == buf_h &&
+				effect->capture_cache_scale == scale &&
+				effect->capture_cache_include_mask == capture_include_mask;
+		}
+	} else {
+		raw = fx_renderer_get_effect_buffer_slot(fxr,
+			data->output->output->allocator, buf_w, buf_h, 0);
+	}
+	if (scene_animation_trace_enabled()) {
+		wlr_log(WLR_INFO, "ANIMTRACE capture output=%s logical=%dx%d "
+			"buffer=%dx%d scale=%.2f window_shader=%d anim_shader=%d "
+			"cache=%s",
+			data->output->output->name, capture.width, capture.height,
+			buf_w, buf_h, scale, window_usable ? 1 : 0,
+			anim_usable ? 1 : 0, !capture_cache ? "off" :
+			(capture_cache_hit ? "hit" : "miss"));
+	}
 	if (!raw) {
+		if (capture_cache) {
+			effect->capture_cache_valid = false;
+		}
 		scene_render_effect_direct_all(effect, entry, data, include_mask,
 			true);
 		if (!capture_all) {
@@ -3111,45 +3181,57 @@ static void scene_render_effect(struct blacksway_scene_node *node,
 	int parent_w = saved_buffer->buffer->width;
 	int parent_h = saved_buffer->buffer->height;
 
-	fx_pass->buffer = raw;
-	matrix_projection(fx_pass->projection_matrix, buf_w, buf_h,
-		WL_OUTPUT_TRANSFORM_FLIPPED_180);
-	fx_framebuffer_bind(raw);
-	glViewport(0, 0, buf_w, buf_h);
-	glDisable(GL_BLEND);
-	glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-	glClear(GL_COLOR_BUFFER_BIT);
+	if (!capture_cache_hit) {
+		fx_pass->buffer = raw;
+		matrix_projection(fx_pass->projection_matrix, buf_w, buf_h,
+			WL_OUTPUT_TRANSFORM_FLIPPED_180);
+		fx_framebuffer_bind(raw);
+		glViewport(0, 0, buf_w, buf_h);
+		glDisable(GL_BLEND);
+		glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+		glClear(GL_COLOR_BUFFER_BIT);
 
-	int capture_origin_x = entry->x + capture.x;
-	int capture_origin_y = entry->y + capture.y;
-	struct render_data cap_data = *data;
-	cap_data.transform = WL_OUTPUT_TRANSFORM_NORMAL;
-	cap_data.logical = (struct wlr_box){
-		.x = capture_origin_x,
-		.y = capture_origin_y,
-		.width = capture.width,
-		.height = capture.height,
-	};
-	cap_data.trans_width = buf_w;
-	cap_data.trans_height = buf_h;
-	cap_data.damage = (pixman_region32_t){0};
-	pixman_region32_init_rect(&cap_data.damage, 0, 0, buf_w, buf_h);
+		struct render_data cap_data = *data;
+		cap_data.transform = WL_OUTPUT_TRANSFORM_NORMAL;
+		cap_data.logical = (struct wlr_box){
+			.x = capture_origin_x,
+			.y = capture_origin_y,
+			.width = capture.width,
+			.height = capture.height,
+		};
+		cap_data.trans_width = buf_w;
+		cap_data.trans_height = buf_h;
+		cap_data.damage = (pixman_region32_t){0};
+		pixman_region32_init_rect(&cap_data.damage, 0, 0, buf_w, buf_h);
 
-	struct blacksway_scene_node *child;
-	wl_list_for_each(child, &effect->tree.children, link) {
-		effect_render_node(child, entry->x + child->x,
-			entry->y + child->y, &cap_data,
-			BLACKSWAY_SCENE_EFFECT_PART_NONE,
+		struct blacksway_scene_node *child;
+		wl_list_for_each(child, &effect->tree.children, link) {
+			effect_render_node(child, entry->x + child->x,
+				entry->y + child->y, &cap_data,
+				BLACKSWAY_SCENE_EFFECT_PART_NONE,
+				capture_include_mask, true);
+		}
+		scene_render_effect_extras(effect, &cap_data,
 			capture_include_mask, true);
-	}
-	scene_render_effect_extras(effect, &cap_data,
-		capture_include_mask, true);
-	pixman_region32_fini(&cap_data.damage);
+		pixman_region32_fini(&cap_data.damage);
 
-	fx_pass->buffer = saved_buffer;
-	memcpy(fx_pass->projection_matrix, saved_proj, sizeof(saved_proj));
-	fx_framebuffer_bind(saved_buffer);
-	glViewport(0, 0, parent_w, parent_h);
+		fx_pass->buffer = saved_buffer;
+		memcpy(fx_pass->projection_matrix, saved_proj, sizeof(saved_proj));
+		fx_framebuffer_bind(saved_buffer);
+		glViewport(0, 0, parent_w, parent_h);
+
+		if (capture_cache) {
+			effect->capture_cache_valid = true;
+			effect->capture_cache_fb = raw;
+			effect->capture_cache_renderer_id = fxr->instance_id;
+			effect->capture_cache_width = capture.width;
+			effect->capture_cache_height = capture.height;
+			effect->capture_cache_buffer_width = buf_w;
+			effect->capture_cache_buffer_height = buf_h;
+			effect->capture_cache_scale = scale;
+			effect->capture_cache_include_mask = capture_include_mask;
+		}
+	}
 
 	struct timespec now;
 	clock_gettime(CLOCK_MONOTONIC, &now);

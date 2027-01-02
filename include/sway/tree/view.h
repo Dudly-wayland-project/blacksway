@@ -154,6 +154,8 @@ struct sway_xdg_shell_view {
 #if WLR_HAS_XWAYLAND
 struct sway_xwayland_view {
 	struct sway_view view;
+	struct wl_list link; // sway_xwayland.views
+	double scale;
 
 	struct blacksway_scene_tree *surface_tree;
 
@@ -186,6 +188,8 @@ struct sway_xwayland_view {
 
 struct sway_xwayland_unmanaged {
 	struct wlr_xwayland_surface *wlr_xwayland_surface;
+	struct wl_list link; // sway_xwayland.unmanaged
+	double scale;
 
 	struct blacksway_scene_surface *surface_scene;
 

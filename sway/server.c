@@ -72,6 +72,7 @@
 #if WLR_HAS_XWAYLAND
 #include <wlr/xwayland/shell.h>
 #include "sway/xwayland.h"
+#include "sway/xwayland_scale.h"
 #endif
 
 #if WLR_HAS_DRM_BACKEND
@@ -137,6 +138,10 @@ static bool is_privileged(const struct wl_global *global) {
 static bool filter_global(const struct wl_client *client,
 		const struct wl_global *global, void *data) {
 #if WLR_HAS_XWAYLAND
+	int xwayland_policy = sway_xwayland_filter_global(client, global);
+	if (xwayland_policy != 0) {
+		return xwayland_policy > 0;
+	}
 	struct wlr_xwayland *xwayland = server.xwayland.wlr_xwayland;
 	if (xwayland && global == xwayland->shell_v1->global) {
 		return xwayland->server != NULL && client == xwayland->server->client;
@@ -824,6 +829,7 @@ void server_fini(struct sway_server *server) {
 		wl_list_remove(&server->xwayland_ready.link);
 		wlr_xwayland_destroy(server->xwayland.wlr_xwayland);
 	}
+	sway_xwayland_outputs_fini();
 #endif
 	sway_dmabuf_implicit_barrier_fini();
 	wl_display_destroy_clients(server->wl_display);
@@ -838,6 +844,9 @@ bool server_start(struct sway_server *server) {
 	if (config->xwayland != XWAYLAND_MODE_DISABLED) {
 		sway_log(SWAY_DEBUG, "Initializing Xwayland (lazy=%d)",
 				config->xwayland == XWAYLAND_MODE_LAZY);
+		wl_list_init(&server->xwayland.views);
+		wl_list_init(&server->xwayland.unmanaged);
+		sway_xwayland_outputs_init(server->wl_display);
 		server->xwayland.wlr_xwayland =
 			wlr_xwayland_create(server->wl_display, server->compositor,
 					config->xwayland == XWAYLAND_MODE_LAZY);

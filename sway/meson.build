@@ -294,7 +294,10 @@ sway_deps = [
 ]
 
 if wlroots_features['xwayland']
-	sway_sources += 'desktop/xwayland.c'
+	sway_sources += [
+		'desktop/xwayland.c',
+		'desktop/xwayland_scale.c',
+	]
 endif
 
 if wlroots_features['libinput_backend']

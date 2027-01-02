@@ -165,6 +165,7 @@ struct fx_effect_buffer {
 struct fx_renderer {
 	struct wlr_renderer wlr_renderer;
 
+	uint64_t instance_id;
 	struct wlr_egl *egl;
 	int drm_fd;
 

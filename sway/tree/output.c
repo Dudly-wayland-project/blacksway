@@ -4,6 +4,7 @@
 #include <strings.h>
 #include <wlr/types/wlr_ext_workspace_v1.h>
 #include "sway/tree/workspace.h"
+#include "sway/animation.h"
 #include "sway/ipc-server.h"
 #include "sway/layers.h"
 #include "sway/output.h"
@@ -304,6 +305,8 @@ void output_disable(struct sway_output *output) {
 	// output destroyed.
 	list_del(root->outputs, index);
 	output->enabled = false;
+
+	sway_animation_output_disabled(output);
 
 	destroy_layers(output);
 	output_evacuate(output);

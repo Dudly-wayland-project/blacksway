@@ -53,6 +53,7 @@ struct wlr_color_manager_v1;
 struct wlr_output_state;
 struct wlr_allocator;
 struct wlr_renderer;
+struct fx_framebuffer;
 
 typedef bool (*blacksway_scene_buffer_point_accepts_input_func_t)(
 	struct blacksway_scene_buffer *buffer, double *sx, double *sy);
@@ -182,6 +183,16 @@ struct blacksway_scene_effect {
 	struct wlr_box bounds; // all enabled children, effect-local coords
 	struct wlr_box capture_bounds; // included children, effect-local coords
 	struct wl_list extra_nodes; // blacksway_scene_effect_extra.link
+
+	// Cached untransformed capture used while geometry is animating.
+	uint32_t capture_cache_slot;
+	bool capture_cache_valid;
+	struct fx_framebuffer *capture_cache_fb;
+	uint64_t capture_cache_renderer_id;
+	int capture_cache_width, capture_cache_height;
+	int capture_cache_buffer_width, capture_cache_buffer_height;
+	double capture_cache_scale;
+	uint32_t capture_cache_include_mask;
 };
 
 /** The root scene-graph node. */
@@ -227,6 +238,8 @@ struct blacksway_scene_surface {
 		struct wl_listener frame_done;
 		struct wl_listener surface_destroy;
 		struct wl_listener surface_commit;
+
+		double scale;
 	} WLR_PRIVATE;
 };
 
@@ -610,6 +623,20 @@ void blacksway_scene_node_set_effect_part(struct blacksway_scene_node *node,
  */
 struct blacksway_scene_surface *blacksway_scene_surface_create(struct blacksway_scene_tree *parent,
 	struct wlr_surface *surface);
+
+/**
+ * Set how many surface-local units make up one scene unit for this surface.
+ * The surface is displayed at 1/scale of its surface size.
+ */
+void blacksway_scene_surface_set_scale(struct blacksway_scene_surface *surface,
+	double scale);
+
+/**
+ * Set how many surface-local units make up one scene unit for every surface
+ * in the subsurface trees under this scene node.
+ */
+void blacksway_scene_subsurface_tree_set_scale(struct blacksway_scene_node *node,
+	double scale);
 
 /**
  * If this node represents a blacksway_scene_buffer, that buffer will be returned. It

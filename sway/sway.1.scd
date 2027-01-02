@@ -83,6 +83,12 @@ The following environment variables have an effect on sway:
 _SWAYSOCK_
 	Specifies the path to the sway IPC socket.
 
+_SWAY\_ANIMATION\_TRACE_
+	If set to _1_, emit _ANIMTRACE_ informational log lines for animation
+	vblank samples, output frame build/commit timing, presentation intervals,
+	and effect capture dimensions. These lines are emitted at informational
+	verbosity; run sway with *-V* or *-d* to see them.
+
 _XKB\_DEFAULT\_RULES_, _XKB\_DEFAULT\_MODEL_, _XKB\_DEFAULT\_LAYOUT_,
 _XKB\_DEFAULT\_VARIANT_, _XKB\_DEFAULT\_OPTIONS_
 	Configures the xkb keyboard settings. See *xkeyboard-config*(7). The

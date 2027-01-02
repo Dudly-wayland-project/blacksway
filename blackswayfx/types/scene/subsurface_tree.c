@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <math.h>
 #include <stdlib.h>
 #include <wlr/types/wlr_compositor.h>
 #include "blackswayfx/types/blacksway_scene.h"
@@ -27,6 +28,7 @@ struct blacksway_scene_subsurface_tree {
 	struct wlr_addon scene_addon;
 
 	struct wlr_box clip;
+	double scale;
 
 	// Only valid if the surface is a sub-surface
 
@@ -34,6 +36,10 @@ struct blacksway_scene_subsurface_tree {
 
 	struct wl_listener subsurface_destroy;
 };
+
+static void subsurface_tree_set_scale(
+		struct blacksway_scene_subsurface_tree *subsurface_tree,
+		double scale);
 
 static void subsurface_tree_addon_destroy(struct wlr_addon *addon) {
 	struct blacksway_scene_subsurface_tree *subsurface_tree =
@@ -65,6 +71,14 @@ static struct blacksway_scene_subsurface_tree *subsurface_tree_from_subsurface(
 	return subsurface_tree;
 }
 
+static int subsurface_tree_scene_length(
+		struct blacksway_scene_subsurface_tree *subsurface_tree,
+		double surface_length) {
+	double scale = subsurface_tree->scale > 0.0 ?
+		subsurface_tree->scale : 1.0;
+	return (int)llround(surface_length / scale);
+}
+
 static bool subsurface_tree_reconfigure_clip(
 		struct blacksway_scene_subsurface_tree *subsurface_tree) {
 	if (subsurface_tree->parent) {
@@ -85,8 +99,10 @@ static bool subsurface_tree_reconfigure_clip(
 	} else {
 		struct wlr_box clip = subsurface_tree->clip;
 		struct wlr_box surface_box = {
-			.width = subsurface_tree->surface->current.width,
-			.height = subsurface_tree->surface->current.height,
+			.width = subsurface_tree_scene_length(subsurface_tree,
+				subsurface_tree->surface->current.width),
+			.height = subsurface_tree_scene_length(subsurface_tree,
+				subsurface_tree->surface->current.height),
 		};
 
 		bool intersects = wlr_box_intersection(&clip, &clip, &surface_box);
@@ -119,7 +135,10 @@ static void subsurface_tree_reconfigure(
 		prev = &child->tree->node;
 
 		blacksway_scene_node_set_position(&child->tree->node,
-			subsurface->current.x, subsurface->current.y);
+			subsurface_tree_scene_length(subsurface_tree,
+				subsurface->current.x),
+			subsurface_tree_scene_length(subsurface_tree,
+				subsurface->current.y));
 
 		if (has_clip) {
 			subsurface_tree_reconfigure_clip(child);
@@ -139,7 +158,10 @@ static void subsurface_tree_reconfigure(
 		prev = &child->tree->node;
 
 		blacksway_scene_node_set_position(&child->tree->node,
-			subsurface->current.x, subsurface->current.y);
+			subsurface_tree_scene_length(subsurface_tree,
+				subsurface->current.x),
+			subsurface_tree_scene_length(subsurface_tree,
+				subsurface->current.y));
 
 		if (has_clip) {
 			subsurface_tree_reconfigure_clip(child);
@@ -210,6 +232,9 @@ static bool subsurface_tree_create_subsurface(
 	}
 
 	child->parent = parent;
+	if (parent->scale != 1.0) {
+		subsurface_tree_set_scale(child, parent->scale);
+	}
 
 	wlr_addon_init(&child->surface_addon, &subsurface->surface->addons,
 		parent, &subsurface_tree_surface_addon_impl);
@@ -255,6 +280,7 @@ static struct blacksway_scene_subsurface_tree *scene_surface_tree_create(
 	}
 
 	subsurface_tree->surface = surface;
+	subsurface_tree->scale = 1.0;
 
 	struct wlr_subsurface *subsurface;
 	wl_list_for_each(subsurface, &surface->current.subsurfaces_below,
@@ -325,6 +351,55 @@ static struct blacksway_scene_subsurface_tree *get_subsurface_tree_from_node(
 	return tree;
 }
 
+static void subsurface_tree_set_scale(
+		struct blacksway_scene_subsurface_tree *subsurface_tree,
+		double scale) {
+	if (subsurface_tree->scale == scale) {
+		return;
+	}
+	subsurface_tree->scale = scale;
+	scene_surface_set_scale(subsurface_tree->scene_surface, scale);
+
+	struct wlr_subsurface *subsurface;
+	wl_list_for_each(subsurface, &subsurface_tree->surface->current.subsurfaces_below,
+			current.link) {
+		subsurface_tree_set_scale(
+			subsurface_tree_from_subsurface(subsurface_tree, subsurface),
+			scale);
+	}
+	wl_list_for_each(subsurface, &subsurface_tree->surface->current.subsurfaces_above,
+			current.link) {
+		subsurface_tree_set_scale(
+			subsurface_tree_from_subsurface(subsurface_tree, subsurface),
+			scale);
+	}
+
+	subsurface_tree_reconfigure(subsurface_tree);
+}
+
+static bool subsurface_tree_set_scale_under(struct blacksway_scene_node *node,
+		double scale) {
+	if (node->type != BLACKSWAY_SCENE_NODE_TREE) {
+		return false;
+	}
+
+	struct blacksway_scene_subsurface_tree *tree =
+		get_subsurface_tree_from_node(node);
+	if (tree) {
+		subsurface_tree_set_scale(tree, scale);
+		return true;
+	}
+
+	bool discovered = false;
+	struct blacksway_scene_tree *scene_tree =
+		blacksway_scene_tree_from_node(node);
+	struct blacksway_scene_node *child;
+	wl_list_for_each(child, &scene_tree->children, link) {
+		discovered |= subsurface_tree_set_scale_under(child, scale);
+	}
+	return discovered;
+}
+
 static bool subsurface_tree_set_clip(struct blacksway_scene_node *node,
 		const struct wlr_box *clip) {
 	if (node->type != BLACKSWAY_SCENE_NODE_TREE) {
@@ -365,6 +440,19 @@ void blacksway_scene_subsurface_tree_set_clip(struct blacksway_scene_node *node,
 	bool found =
 #endif
 		subsurface_tree_set_clip(node, clip);
+
+	assert(found);
+}
+
+void blacksway_scene_subsurface_tree_set_scale(struct blacksway_scene_node *node,
+		double scale) {
+	if (!node || scale <= 0.0) {
+		return;
+	}
+#ifndef NDEBUG
+	bool found =
+#endif
+		subsurface_tree_set_scale_under(node, scale);
 
 	assert(found);
 }

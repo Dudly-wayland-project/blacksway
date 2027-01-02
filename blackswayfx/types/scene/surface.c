@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <math.h>
 #include <stdlib.h>
 #include <wlr/types/wlr_alpha_modifier_v1.h>
 #include <wlr/types/wlr_color_management_v1.h>
@@ -10,6 +11,7 @@
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_presentation_time.h>
 #include <wlr/types/wlr_single_pixel_buffer_v1.h>
+#include <wlr/util/region.h>
 #include <wlr/util/transform.h>
 #include "types/blacksway_scene.h"
 
@@ -249,29 +251,39 @@ static void surface_reconfigure(struct blacksway_scene_surface *scene_surface) {
 
 	int width = state->width;
 	int height = state->height;
+	double scale = scene_surface->scale > 0.0 ? scene_surface->scale : 1.0;
 
 	if (!wlr_box_empty(&scene_surface->clip)) {
-		struct wlr_box *clip = &scene_surface->clip;
+		// The clip is stored in scene units; surface state is surface-local.
+		struct wlr_box clip = {
+			.x = (int)round(scene_surface->clip.x * scale),
+			.y = (int)round(scene_surface->clip.y * scale),
+			.width = (int)round(scene_surface->clip.width * scale),
+			.height = (int)round(scene_surface->clip.height * scale),
+		};
 
 		int buffer_width = state->buffer_width;
 		int buffer_height = state->buffer_height;
-		width = min(clip->width, width - clip->x);
-		height = min(clip->height, height - clip->y);
+		width = min(clip.width, width - clip.x);
+		height = min(clip.height, height - clip.y);
 
 		wlr_fbox_transform(&src_box, &src_box, state->transform,
 			buffer_width, buffer_height);
 		wlr_output_transform_coords(state->transform, &buffer_width, &buffer_height);
 
-		src_box.x += (double)(clip->x * src_box.width) / state->width;
-		src_box.y += (double)(clip->y * src_box.height) / state->height;
+		src_box.x += (double)(clip.x * src_box.width) / state->width;
+		src_box.y += (double)(clip.y * src_box.height) / state->height;
 		src_box.width *= (double)width / state->width;
 		src_box.height *= (double)height / state->height;
 
 		wlr_fbox_transform(&src_box, &src_box, wlr_output_transform_invert(state->transform),
 			buffer_width, buffer_height);
 
-		pixman_region32_translate(&opaque, -clip->x, -clip->y);
-		pixman_region32_intersect_rect(&opaque, &opaque, 0, 0, width, height);
+		pixman_region32_translate(&opaque, -clip.x, -clip.y);
+		if (width > 0 && height > 0) {
+			pixman_region32_intersect_rect(&opaque, &opaque, 0, 0,
+				width, height);
+		}
 	}
 
 	if (width <= 0 || height <= 0) {
@@ -309,9 +321,21 @@ static void surface_reconfigure(struct blacksway_scene_surface *scene_surface) {
 		}
 	}
 
+	int dest_width = width;
+	int dest_height = height;
+	if (scale != 1.0) {
+		dest_width = width > 0 ? (int)fmax(1, round(width / scale)) : 0;
+		dest_height = height > 0 ? (int)fmax(1, round(height / scale)) : 0;
+		pixman_region32_t scaled;
+		pixman_region32_init(&scaled);
+		wlr_region_scale(&scaled, &opaque, (float)(1.0 / scale));
+		pixman_region32_fini(&opaque);
+		opaque = scaled;
+	}
+
 	blacksway_scene_buffer_set_opaque_region(scene_buffer, &opaque);
 	blacksway_scene_buffer_set_source_box(scene_buffer, &src_box);
-	blacksway_scene_buffer_set_dest_size(scene_buffer, width, height);
+	blacksway_scene_buffer_set_dest_size(scene_buffer, dest_width, dest_height);
 	blacksway_scene_buffer_set_transform(scene_buffer, state->transform);
 	blacksway_scene_buffer_set_opacity(scene_buffer, opacity);
 	blacksway_scene_buffer_set_transfer_function(scene_buffer, tf);
@@ -385,8 +409,9 @@ static bool scene_buffer_point_accepts_input(struct blacksway_scene_buffer *scen
 	struct blacksway_scene_surface *scene_surface =
 		blacksway_scene_surface_try_from_buffer(scene_buffer);
 
-	*sx += scene_surface->clip.x;
-	*sy += scene_surface->clip.y;
+	double scale = scene_surface->scale > 0.0 ? scene_surface->scale : 1.0;
+	*sx = (*sx + scene_surface->clip.x) * scale;
+	*sy = (*sy + scene_surface->clip.y) * scale;
 
 	return wlr_surface_point_accepts_input(scene_surface->surface, *sx, *sy);
 }
@@ -439,6 +464,7 @@ struct blacksway_scene_surface *blacksway_scene_surface_create(struct blacksway_
 
 	surface->buffer = scene_buffer;
 	surface->surface = wlr_surface;
+	surface->scale = 1.0;
 	scene_buffer->point_accepts_input = scene_buffer_point_accepts_input;
 
 	surface->outputs_update.notify = handle_scene_buffer_outputs_update;
@@ -476,4 +502,24 @@ void scene_surface_set_clip(struct blacksway_scene_surface *surface, struct wlr_
 	}
 
 	surface_reconfigure(surface);
+}
+
+void scene_surface_set_scale(struct blacksway_scene_surface *surface,
+		double scale) {
+	if (scale <= 0.0) {
+		return;
+	}
+	if (surface->scale == scale) {
+		return;
+	}
+	surface->scale = scale;
+	surface_reconfigure(surface);
+}
+
+void blacksway_scene_surface_set_scale(struct blacksway_scene_surface *surface,
+		double scale) {
+	if (!surface) {
+		return;
+	}
+	scene_surface_set_scale(surface, scale);
 }

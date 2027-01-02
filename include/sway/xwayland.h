@@ -23,6 +23,9 @@ struct sway_xwayland {
 	struct wlr_xwayland *wlr_xwayland;
 	struct wlr_xcursor_manager *xcursor_manager;
 
+	struct wl_list views; // sway_xwayland_view.link
+	struct wl_list unmanaged; // sway_xwayland_unmanaged.link
+
 	xcb_atom_t atoms[ATOM_LAST];
 };
 

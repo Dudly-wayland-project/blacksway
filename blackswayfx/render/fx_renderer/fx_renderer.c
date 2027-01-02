@@ -29,6 +29,8 @@
 #include "blackswayfx/render/pass.h"
 #include "util/time.h"
 
+static uint64_t next_renderer_instance_id = 1;
+
 static const struct wlr_renderer_impl renderer_impl;
 static const struct wlr_render_timer_impl render_timer_impl;
 
@@ -464,6 +466,7 @@ struct wlr_renderer *blacksway_fx_renderer_create_egl(struct wlr_egl *egl) {
 	wl_list_init(&renderer->effect_buffers);
 	wl_list_init(&renderer->custom_shaders);
 
+	renderer->instance_id = next_renderer_instance_id++;
 	renderer->egl = egl;
 	renderer->exts_str = exts_str;
 	renderer->drm_fd = -1;

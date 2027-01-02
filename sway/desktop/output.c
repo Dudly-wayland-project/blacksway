@@ -37,6 +37,9 @@
 #include "sway/tree/view.h"
 #include "sway/tree/workspace.h"
 #include "sway/animation.h"
+#if WLR_HAS_XWAYLAND
+#include "sway/xwayland_scale.h"
+#endif
 
 #if WLR_HAS_DRM_BACKEND
 #include <wlr/backend/drm.h>
@@ -334,6 +337,12 @@ static bool output_can_tear(struct sway_output *output) {
 	return false;
 }
 
+static int64_t monotonic_ns(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
+}
+
 static int output_repaint_timer_handler(void *data) {
 	struct sway_output *output = data;
 
@@ -342,7 +351,10 @@ static int output_repaint_timer_handler(void *data) {
 		return 0;
 	}
 
-	sway_animation_tick();
+	double dispatch_ms = (double)monotonic_ns() / 1000000.0;
+	double sample_ms = 0.0;
+	bool animating = sway_animation_tick(output, &sample_ms);
+	bool trace = animating && sway_animation_trace_enabled();
 	output_configure_scene(output, &root->root_scene->tree.node, false, NULL);
 
 	struct blacksway_scene_output_state_options opts = {
@@ -351,12 +363,27 @@ static int output_repaint_timer_handler(void *data) {
 
 	struct blacksway_scene_output *scene_output = output->scene_output;
 	if (!blacksway_scene_output_needs_frame(scene_output)) {
+		if (trace) {
+			sway_log(SWAY_INFO, "ANIMTRACE frame output=%s sample=%.3f "
+				"dispatch=%.3f skipped=needs_frame",
+				output->wlr_output->name, sample_ms, dispatch_ms);
+		}
 		return 0;
 	}
 
 	struct wlr_output_state pending;
 	wlr_output_state_init(&pending);
-	if (!blacksway_scene_output_build_state(output->scene_output, &pending, &opts)) {
+	int64_t build_start = trace ? monotonic_ns() : 0;
+	bool built = blacksway_scene_output_build_state(
+		output->scene_output, &pending, &opts);
+	int64_t build_end = trace ? monotonic_ns() : 0;
+	if (!built) {
+		if (trace) {
+			sway_log(SWAY_INFO, "ANIMTRACE frame output=%s sample=%.3f "
+				"dispatch=%.3f build_us=%lld built=0",
+				output->wlr_output->name, sample_ms, dispatch_ms,
+				(long long)((build_end - build_start) / 1000));
+		}
 		wlr_output_state_finish(&pending);
 		return 0;
 	}
@@ -371,8 +398,19 @@ static int output_repaint_timer_handler(void *data) {
 		}
 	}
 
-	if (!wlr_output_commit_state(output->wlr_output, &pending)) {
+	int64_t commit_start = trace ? monotonic_ns() : 0;
+	bool committed = wlr_output_commit_state(output->wlr_output, &pending);
+	int64_t commit_end = trace ? monotonic_ns() : 0;
+	if (!committed) {
 		sway_log(SWAY_ERROR, "Page-flip failed on output %s", output->wlr_output->name);
+	}
+	if (trace) {
+		sway_log(SWAY_INFO, "ANIMTRACE frame output=%s sample=%.3f "
+			"dispatch=%.3f build_us=%lld commit_us=%lld committed=%d",
+			output->wlr_output->name, sample_ms, dispatch_ms,
+			(long long)((build_end - build_start) / 1000),
+			(long long)((commit_end - commit_start) / 1000),
+			committed ? 1 : 0);
 	}
 	wlr_output_state_finish(&pending);
 	return 0;
@@ -465,6 +503,10 @@ void update_output_manager_config(struct sway_server *server) {
 	wlr_output_manager_v1_set_configuration(server->output_manager_v1, config);
 
 	ipc_event_output();
+#if WLR_HAS_XWAYLAND
+	sway_xwayland_outputs_update();
+	sway_xwayland_layout_changed();
+#endif
 }
 
 static int timer_modeset_handle(void *data) {
@@ -504,6 +546,9 @@ static void begin_destroy(struct sway_output *output) {
 	wl_list_remove(&output->frame.link);
 	wl_list_remove(&output->request_state.link);
 
+	// Finish animations before their scene nodes or output state disappear.
+	sway_animation_output_disabled(output);
+
 	// Remove the scene_output first to ensure that the scene does not emit
 	// events for this output.
 	blacksway_scene_output_destroy(output->scene_output);
@@ -542,8 +587,23 @@ static void handle_present(struct wl_listener *listener, void *data) {
 		return;
 	}
 
+	double previous_ms = 0.0;
+	bool had_previous = output->last_presentation.tv_sec != 0 ||
+		output->last_presentation.tv_nsec != 0;
+	if (had_previous) {
+		previous_ms = (double)output->last_presentation.tv_sec * 1000.0 +
+			(double)output->last_presentation.tv_nsec / 1000000.0;
+	}
 	output->last_presentation = output_event->when;
 	output->refresh_nsec = output_event->refresh;
+	if (sway_animation_trace_enabled()) {
+		double present_ms = (double)output_event->when.tv_sec * 1000.0 +
+			(double)output_event->when.tv_nsec / 1000000.0;
+		sway_log(SWAY_INFO, "ANIMTRACE present output=%s when=%.3f "
+			"delta=%.3f refresh_us=%u", output->wlr_output->name,
+			present_ms, had_previous ? present_ms - previous_ms : 0.0,
+			output_event->refresh / 1000);
+	}
 }
 
 static void handle_request_state(struct wl_listener *listener, void *data) {

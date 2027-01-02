@@ -7,6 +7,7 @@
 struct sway_container;
 struct sway_workspace;
 struct sway_layer_surface;
+struct sway_output;
 struct blacksway_fx_shader;
 struct blacksway_scene_effect;
 struct sway_animation;
@@ -108,7 +109,14 @@ void sway_animation_end_interactive(void);
 
 void sway_animation_init(void);
 void sway_animation_finish(void);
-void sway_animation_tick(void);
+bool sway_animation_trace_enabled(void);
+/*
+ * Advance only animations assigned to this output, sampling motion at the
+ * output's latest vblank rather than at event-loop dispatch time. Returns
+ * whether the output had any animation state to update.
+ */
+bool sway_animation_tick(struct sway_output *output, double *sample_ms);
+void sway_animation_output_disabled(struct sway_output *output);
 void sway_animation_start_open(struct sway_container *con);
 void sway_animation_start_close(struct sway_container *con);
 void sway_animation_cancel_open(struct sway_container *con);
