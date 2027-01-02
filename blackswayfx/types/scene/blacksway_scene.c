@@ -4265,6 +4265,7 @@ struct render_list_constructor_data {
 	bool calculate_visibility;
 	bool highlight_transparent_region;
 	bool fractional_scale;
+	bool has_blur;
 };
 
 static bool scene_buffer_is_black_opaque(struct blacksway_scene_buffer *scene_buffer) {
@@ -4341,17 +4342,34 @@ static bool construct_render_list_iterator(struct blacksway_scene_node *node,
 		}
 	}
 
-	pixman_region32_t intersection;
-	pixman_region32_init(&intersection);
-	pixman_region32_intersect_rect(&intersection, &node->visible,
-			data->box.x, data->box.y,
-			data->box.width, data->box.height);
-	if (pixman_region32_empty(&intersection)) {
-		pixman_region32_fini(&intersection);
+	const pixman_box32_t *extents =
+		pixman_region32_extents(&node->visible);
+	int64_t box_x2 = (int64_t)data->box.x + data->box.width;
+	int64_t box_y2 = (int64_t)data->box.y + data->box.height;
+	if (extents->x1 >= extents->x2 || extents->y1 >= extents->y2 ||
+			extents->x2 <= data->box.x || extents->x1 >= box_x2 ||
+			extents->y2 <= data->box.y || extents->y1 >= box_y2) {
 		return false;
 	}
+	// Most node visible regions are a single rectangle; only pay for a full
+	// region intersection when their bounding box can hide an empty overlap.
+	if (pixman_region32_n_rects(&node->visible) > 1) {
+		pixman_region32_t intersection;
+		pixman_region32_init(&intersection);
+		pixman_region32_intersect_rect(&intersection, &node->visible,
+				data->box.x, data->box.y,
+				data->box.width, data->box.height);
+		if (pixman_region32_empty(&intersection)) {
+			pixman_region32_fini(&intersection);
+			return false;
+		}
+		pixman_region32_fini(&intersection);
+	}
 
-	pixman_region32_fini(&intersection);
+	if (node->type == BLACKSWAY_SCENE_NODE_BLUR ||
+			node->type == BLACKSWAY_SCENE_NODE_OPTIMIZED_BLUR) {
+		data->has_blur = true;
+	}
 
 	struct render_list_entry *entry = wl_array_add(data->render_list, sizeof(*entry));
 	if (!entry) {
@@ -4914,6 +4932,7 @@ bool blacksway_scene_output_build_state(struct blacksway_scene_output *scene_out
 		.calculate_visibility = scene_output->scene->calculate_visibility,
 		.highlight_transparent_region = scene_output->scene->highlight_transparent_region,
 		.fractional_scale = floor(render_data.scale) != render_data.scale,
+		.has_blur = false,
 	};
 
 	bool perf_stats = scene_perf_stats_enabled();
@@ -4928,6 +4947,7 @@ bool blacksway_scene_output_build_state(struct blacksway_scene_output *scene_out
 
 	struct render_list_entry *list_data = list_con.render_list->data;
 	int list_len = list_con.render_list->size / sizeof(*list_data);
+	bool has_blur = list_con.has_blur;
 	uint64_t perf_list_ns = 0;
 	uint64_t perf_blur_nodes = 0;
 	if (perf_stats) {
@@ -5093,7 +5113,8 @@ bool blacksway_scene_output_build_state(struct blacksway_scene_output *scene_out
 
 	struct fx_gles_render_pass *fx_pass = fx_get_render_pass(render_pass);
 	bool should_compensate_blur = false;
-	if (fx_render_pass_init_offscreen_buffers(render_pass, output)
+	if (has_blur &&
+			fx_render_pass_init_offscreen_buffers(render_pass, output)
 			&& pixman_region32_not_empty(&render_data.damage)) {
 		// Blur artifact prevention
 		// Note: Supports individual blur node blur_data
