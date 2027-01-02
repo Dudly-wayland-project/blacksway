@@ -596,7 +596,7 @@ static void handle_present(struct wl_listener *listener, void *data) {
 	}
 	output->last_presentation = output_event->when;
 	output->refresh_nsec = output_event->refresh;
-	if (sway_animation_trace_enabled()) {
+	if (sway_animation_trace_enabled() && sway_animation_active()) {
 		double present_ms = (double)output_event->when.tv_sec * 1000.0 +
 			(double)output_event->when.tv_nsec / 1000000.0;
 		sway_log(SWAY_INFO, "ANIMTRACE present output=%s when=%.3f "

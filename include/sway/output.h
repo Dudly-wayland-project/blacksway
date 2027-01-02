@@ -55,6 +55,7 @@ struct sway_output {
 	bool enabled;
 	list_t *workspaces;
 	struct wl_list layer_surfaces; // sway_layer_surface.link
+	struct wl_list animations; // sway_animation.output_link
 
 	struct sway_output_state current;
 

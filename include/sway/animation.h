@@ -110,6 +110,7 @@ void sway_animation_end_interactive(void);
 void sway_animation_init(void);
 void sway_animation_finish(void);
 bool sway_animation_trace_enabled(void);
+bool sway_animation_active(void);
 /*
  * Advance only animations assigned to this output, sampling motion at the
  * output's latest vblank rather than at event-loop dispatch time. Returns

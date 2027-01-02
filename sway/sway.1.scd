@@ -85,8 +85,9 @@ _SWAYSOCK_
 
 _SWAY\_ANIMATION\_TRACE_
 	If set to _1_, emit _ANIMTRACE_ informational log lines for animation
-	vblank samples, output frame build/commit timing, presentation intervals,
-	and effect capture dimensions. These lines are emitted at informational
+	vblank samples, output frame build/commit timing, presentation intervals
+	(while animations are active), and effect capture dimensions. These lines
+	are emitted at informational
 	verbosity; run sway with *-V* or *-d* to see them.
 
 _XKB\_DEFAULT\_RULES_, _XKB\_DEFAULT\_MODEL_, _XKB\_DEFAULT\_LAYOUT_,

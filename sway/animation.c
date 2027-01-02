@@ -1,5 +1,4 @@
 #define _POSIX_C_SOURCE 200809L
-#include <limits.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -14,6 +13,7 @@
 #include "log.h"
 #include "util.h"
 #include "sway/animation.h"
+#include "sway/animation_time.h"
 #include "sway/config.h"
 #include "sway/scene_descriptor.h"
 #include "sway/sway_text_node.h"
@@ -30,7 +30,8 @@
 #endif
 
 struct sway_animation {
-	struct wl_list link; // animations
+	struct wl_list link; // global animations
+	struct wl_list output_link; // sway_output.animations or unassigned
 	enum sway_animation_event event;
 	bool close;
 	struct sway_container *container; // open only
@@ -45,7 +46,7 @@ struct sway_animation {
 	double duration_ms;
 	float random_seed[4];
 	uint32_t workspace_id;
-	uint32_t output_id; // owning output node id; 0 matches every output
+	struct sway_output *output; // owning output, or NULL if unassigned
 	bool workspace_visible;
 	double move_dx, move_dy;
 	double resize_sx, resize_sy;
@@ -54,6 +55,7 @@ struct sway_animation {
 };
 
 static struct wl_list animations;
+static struct wl_list unassigned_animations;
 static bool animations_initialized;
 static uint64_t next_animation_id = 1;
 static unsigned interactive_geometry_depth;
@@ -65,6 +67,10 @@ bool sway_animation_trace_enabled(void) {
 		cached = value != NULL && parse_boolean(value, false) ? 1 : 0;
 	}
 	return cached == 1;
+}
+
+bool sway_animation_active(void) {
+	return animations_initialized && !wl_list_empty(&animations);
 }
 
 void sway_animation_begin_interactive(void) {
@@ -83,17 +89,6 @@ static double now_ms(void) {
 	return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1000000.0;
 }
 
-static bool timespec_to_ns(const struct timespec *ts, int64_t *out) {
-	if (ts->tv_sec < 0 || ts->tv_nsec < 0 || ts->tv_nsec >= 1000000000L) {
-		return false;
-	}
-	if (ts->tv_sec > (INT64_MAX - ts->tv_nsec) / 1000000000LL) {
-		return false;
-	}
-	*out = (int64_t)ts->tv_sec * 1000000000LL + ts->tv_nsec;
-	return true;
-}
-
 /*
  * Motion is sampled on the output's vblank grid. Frame dispatch can be late
  * (event-loop work, another output, a previous slow frame); using wall-clock
@@ -101,34 +96,36 @@ static bool timespec_to_ns(const struct timespec *ts, int64_t *out) {
  */
 static double animation_output_sample_ms(struct sway_output *output,
 		double fallback_ms) {
-	if (!output || !output->wlr_output || output->refresh_nsec == 0) {
-		return fallback_ms;
-	}
-	int64_t last_ns = 0;
-	if (!timespec_to_ns(&output->last_presentation, &last_ns) || last_ns == 0) {
+	if (!output || !output->wlr_output) {
 		return fallback_ms;
 	}
 	struct timespec now;
 	clock_gettime(CLOCK_MONOTONIC, &now);
-	int64_t now_ns = 0;
-	if (!timespec_to_ns(&now, &now_ns) || now_ns < last_ns) {
-		return fallback_ms;
-	}
-	int64_t refresh_ns = (int64_t)output->refresh_nsec;
-	int64_t periods = (now_ns - last_ns) / refresh_ns;
-	int64_t sample_ns = last_ns + periods * refresh_ns;
-	return (double)sample_ns / 1000000.0;
+	return sway_animation_vblank_ms(&output->last_presentation,
+		output->refresh_nsec, &now, fallback_ms);
 }
 
-static uint32_t animation_container_output_id(struct sway_container *con) {
+static struct sway_output *animation_container_output(
+		struct sway_container *con) {
 	if (!con) {
-		return 0;
+		return NULL;
 	}
 	struct sway_workspace *ws = con->current.workspace;
 	if (!ws) {
 		ws = con->pending.workspace;
 	}
-	return ws && ws->output ? ws->output->node.id : 0;
+	return ws ? ws->output : NULL;
+}
+
+static void animation_set_output(struct sway_animation *anim,
+		struct sway_output *output) {
+	wl_list_remove(&anim->output_link);
+	anim->output = output;
+	if (output) {
+		wl_list_insert(&output->animations, &anim->output_link);
+	} else {
+		wl_list_insert(&unassigned_animations, &anim->output_link);
+	}
 }
 
 static double clampd(double v, double lo, double hi) {
@@ -818,6 +815,7 @@ static void animation_apply(struct sway_animation *anim, double now) {
 
 static void animation_unlink_free(struct sway_animation *anim) {
 	wl_list_remove(&anim->link);
+	wl_list_remove(&anim->output_link);
 	sway_animation_config_clear(&anim->config);
 	free(anim);
 }
@@ -870,6 +868,7 @@ void sway_animation_init(void) {
 		return;
 	}
 	wl_list_init(&animations);
+	wl_list_init(&unassigned_animations);
 	animations_initialized = true;
 }
 
@@ -925,17 +924,56 @@ void sway_animation_cancel_effect(struct blacksway_scene_effect *effect) {
 	}
 }
 
-static bool animation_assigned_to_output(struct sway_animation *anim,
-		struct sway_output *output) {
-	return anim->output_id == 0 ||
-		(output && anim->output_id == output->node.id);
+static void animation_tick_list(struct sway_output *output,
+		struct wl_list *list, double sample, bool *matched, bool *remaining,
+		size_t *active, size_t *applied, size_t *finished) {
+	struct sway_animation *anim, *tmp;
+	wl_list_for_each_safe(anim, tmp, list, output_link) {
+		*matched = true;
+		(*active)++;
+		double now = sample < anim->last_sample_ms ?
+			anim->last_sample_ms : sample;
+		double elapsed = now - anim->start_ms;
+		if (anim->close && anim->event == SWAY_ANIM_WINDOWS_CLOSE &&
+				anim->workspace_id != 0 && anim->output &&
+				anim->owned_node) {
+			struct sway_workspace *active_ws =
+				anim->output->current.active_workspace;
+			bool visible = active_ws &&
+				(uint32_t)active_ws->node.id == anim->workspace_id;
+			if (visible != anim->workspace_visible) {
+				anim->workspace_visible = visible;
+				blacksway_scene_node_set_enabled(anim->owned_node,
+					visible);
+			}
+		}
+		if (elapsed >= anim->duration_ms) {
+			animation_finish(anim);
+			(*finished)++;
+		} else {
+			animation_apply(anim, now);
+			(*applied)++;
+			*remaining = true;
+		}
+	}
 }
 
 bool sway_animation_tick(struct sway_output *output, double *sample_ms) {
 	if (sample_ms) {
 		*sample_ms = 0.0;
 	}
-	if (!animations_initialized || wl_list_empty(&animations) || !output) {
+	if (!animations_initialized || !output) {
+		return false;
+	}
+	bool first_output = !root || root->outputs->length == 0 ||
+		root->outputs->items[0] == output;
+	if (!first_output && wl_list_empty(&output->animations) &&
+			wl_list_empty(&unassigned_animations)) {
+		return false;
+	}
+	if (first_output && wl_list_empty(&output->animations) &&
+			wl_list_empty(&unassigned_animations) &&
+			wl_list_empty(&animations)) {
 		return false;
 	}
 	double dispatch_ms = now_ms();
@@ -945,46 +983,11 @@ bool sway_animation_tick(struct sway_output *output, double *sample_ms) {
 	size_t active = 0;
 	size_t applied = 0;
 	size_t finished = 0;
-	struct sway_animation *anim, *tmp;
-	wl_list_for_each_safe(anim, tmp, &animations, link) {
-		if (!animation_assigned_to_output(anim, output)) {
-			continue;
-		}
-		matched = true;
-		active++;
-		double now = sample < anim->last_sample_ms ?
-			anim->last_sample_ms : sample;
-		double elapsed = now - anim->start_ms;
-		if (anim->close && anim->event == SWAY_ANIM_WINDOWS_CLOSE &&
-				anim->workspace_id != 0 && anim->output_id != 0 &&
-				anim->owned_node) {
-			bool visible = false;
-			for (int i = 0; root && i < root->outputs->length; ++i) {
-				struct sway_output *out = root->outputs->items[i];
-				if ((uint32_t)out->node.id != anim->output_id) {
-					continue;
-				}
-				struct sway_workspace *active_ws =
-					out->current.active_workspace;
-				if (active_ws && (uint32_t)active_ws->node.id ==
-						anim->workspace_id) {
-					visible = true;
-				}
-			}
-			if (visible != anim->workspace_visible) {
-				anim->workspace_visible = visible;
-				blacksway_scene_node_set_enabled(anim->owned_node,
-					visible);
-			}
-		}
-		if (elapsed >= anim->duration_ms) {
-			animation_finish(anim);
-			finished++;
-		} else {
-			animation_apply(anim, now);
-			applied++;
-			remaining = true;
-		}
+	animation_tick_list(output, &output->animations, sample,
+		&matched, &remaining, &active, &applied, &finished);
+	if (first_output) {
+		animation_tick_list(output, &unassigned_animations, sample,
+			&matched, &remaining, &active, &applied, &finished);
 	}
 	if (!matched) {
 		return false;
@@ -1012,10 +1015,8 @@ void sway_animation_output_disabled(struct sway_output *output) {
 		return;
 	}
 	struct sway_animation *anim, *tmp;
-	wl_list_for_each_safe(anim, tmp, &animations, link) {
-		if (anim->output_id == output->node.id) {
-			animation_finish(anim);
-		}
+	wl_list_for_each_safe(anim, tmp, &output->animations, output_link) {
+		animation_finish(anim);
 	}
 }
 
@@ -1031,7 +1032,8 @@ static struct sway_animation *animation_create(
 	anim->close = close;
 	anim->container = con;
 	anim->effect = effect;
-	anim->output_id = animation_container_output_id(con);
+	wl_list_init(&anim->output_link);
+	animation_set_output(anim, animation_container_output(con));
 	sway_animation_config_copy(&anim->config, cfg);
 	anim->start_ms = now_ms();
 	anim->last_sample_ms = anim->start_ms;
@@ -1446,7 +1448,7 @@ static void start_container_snapshot(struct sway_container *con,
 		return;
 	}
 	anim->owned_blur = blur_clone;
-	anim->output_id = animation_container_output_id(con);
+	animation_set_output(anim, animation_container_output(con));
 	if (event == SWAY_ANIM_WINDOWS_CLOSE && con->current.workspace) {
 		anim->workspace_id = con->current.workspace->node.id;
 	}
@@ -1584,8 +1586,7 @@ void sway_animation_start_layer(struct sway_layer_surface *surface,
 		struct sway_animation *anim = animation_create(NULL, effect,
 			SWAY_ANIM_LAYERS, false, cfg);
 		if (anim) {
-			anim->output_id = surface->output ?
-				surface->output->node.id : 0;
+			animation_set_output(anim, surface->output);
 			anim->live_blur = surface->blur_node;
 			animation_apply(anim, anim->start_ms);
 		}
@@ -1667,7 +1668,7 @@ void sway_animation_start_layer(struct sway_layer_surface *surface,
 	}
 	anim->owned_node = &snapshot->tree.node;
 	anim->owned_blur = blur_clone;
-	anim->output_id = surface->output ? surface->output->node.id : 0;
+	animation_set_output(anim, surface->output);
 	blacksway_scene_effect_autosize(snapshot);
 	animation_apply(anim, anim->start_ms);
 }

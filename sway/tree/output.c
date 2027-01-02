@@ -154,6 +154,7 @@ struct sway_output *output_create(struct wlr_output *wlr_output) {
 	output->workspaces = create_list();
 	output->current.workspaces = create_list();
 	wl_list_init(&output->layer_surfaces);
+	wl_list_init(&output->animations);
 
 	return output;
 }

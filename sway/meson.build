@@ -1,5 +1,6 @@
 sway_sources = files(
 	'animation.c',
+	'animation_time.c',
 	'commands.c',
 	'fx.c',
 	'config.c',
