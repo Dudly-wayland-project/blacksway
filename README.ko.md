@@ -22,6 +22,7 @@ blacksway는 [i3](https://i3wm.org/)-호환 [Wayland](http://wayland.freedesktop
 * gdk-pixbuf2 (선택: system tray)
 * [scdoc](https://git.sr.ht/~sircmpwn/scdoc) (선택: man pages) \*
 * git \*
+* [jemalloc](https://jemalloc.net/) (선택: glibc에서 힙 단편화 감소; -Djemalloc=auto|enabled|disabled)
 
 _\*컴파일 떄 필요_
 

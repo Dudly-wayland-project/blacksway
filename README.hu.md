@@ -25,6 +25,7 @@ Telepítsd a függőségeket:
 * gdk-pixbuf2 (opcionális: system tray)
 * [scdoc] (opcionális: man pages) \*
 * git (opcionális: version info) \*
+* [jemalloc](https://jemalloc.net/) (opcionális: kevesebb heap-töredezettség glibc-n; -Djemalloc=auto|enabled|disabled)
 
 _\*Fordításidejű függőség_
 

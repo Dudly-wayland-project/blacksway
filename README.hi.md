@@ -30,6 +30,7 @@ Channel](https://web.libera.chat/gamja/?channels=#sway)
 * [scdoc](https://git.sr.ht/~sircmpwn/scdoc) (वैकल्पिक: man पृष्ठों के लिये)
   \*
 * git (वैकल्पिक: संस्करण जानने के लिये)
+* [jemalloc](https://jemalloc.net/) (वैकल्पिक: glibc पर कम heap fragmentation; -Djemalloc=auto|enabled|disabled)
 
 _\* Compilation के समय आवश्यक_
 

@@ -29,6 +29,7 @@ SirCmpwnは、日本語でのサポートをIRCとGitHubで行います。タイ
 * gdk-pixbuf2 (任意: システムイコンで必要です)
 * [scdoc](https://git.sr.ht/~sircmpwn/scdoc) (任意: manで必要です) \*
 * git (任意: バージョン情報で必要です) \*
+* [jemalloc](https://jemalloc.net/) (任意: glibc でのヒープ断片化を軽減; -Djemalloc=auto|enabled|disabled)
 
 _\*コンパイル時の依存_
 

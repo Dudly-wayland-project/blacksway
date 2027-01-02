@@ -23,6 +23,7 @@ Instale las dependencias:
 * gdk-pixbuf2 (optional: system tray)
 * [scdoc](https://git.sr.ht/~sircmpwn/scdoc) (optional: man pages) \*
 * git \*
+* [jemalloc](https://jemalloc.net/) (opcional: menor fragmentación del heap en glibc; -Djemalloc=auto|enabled|disabled)
 
 _\*Compile-time dep_
 

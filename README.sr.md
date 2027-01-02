@@ -26,6 +26,7 @@ sway-а и wlroots-а за тестирање или развој.
 * [swaybg] (опционо: позадина)
 * [scdoc] (опционо: man странице) \*
 * git (опционо: информације о верзији) \*
+* [jemalloc](https://jemalloc.net/) (опционо: мања фрагментација хепа на glibc; -Djemalloc=auto|enabled|disabled)
 
 _\* Потребно само за компајлирање_
 

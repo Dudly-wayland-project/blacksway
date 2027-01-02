@@ -24,6 +24,7 @@ Installera paket som sway behöver:
 * gdk-pixbuf2 (valbar: systembricka)
 * [scdoc] (valbar: manualer) \*
 * git (valbar: versioninfo) \*
+* [jemalloc](https://jemalloc.net/) (valbar: mindre heap-fragmentering på glibc; -Djemalloc=auto|enabled|disabled)
 
 _\* Krav för kompilering_
 

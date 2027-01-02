@@ -24,6 +24,7 @@ Afhankelijkheden installeren:
 * gdk-pixbuf2 (optioneel: systeemtray)
 * [scdoc](https://git.sr.ht/~ircmpwn/scdoc) (optioneel: manpagina's) \*
 * git \*
+* [jemalloc](https://jemalloc.net/) (optioneel: minder heap-fragmentatie op glibc; -Djemalloc=auto|enabled|disabled)
 
 _\* Compileerafhankelijkheden_
 

@@ -26,6 +26,7 @@ Installer avhengigheter:
 * [swaybg] (valgfritt: bakgrunnsbilde)
 * [scdoc] (valgfritt: man pages) \*
 * git (valgfritt: versjonsinformasjon) \*
+* [jemalloc](https://jemalloc.net/) (valgfritt: mindre heap-fragmentering på glibc; -Djemalloc=auto|enabled|disabled)
 
 _\* Kompileringsavhengigheter_
 

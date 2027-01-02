@@ -32,6 +32,7 @@ Hummer12007 у IRC-спільноті. Будьте терплячі, вам о�
 * gdk-pixbuf2 (optional: system tray)
 * [scdoc](https://git.sr.ht/~sircmpwn/scdoc) (необов'язково, необхідно для сторінок man) \*
 * git \*
+* [jemalloc](https://jemalloc.net/) (необов'язково: менша фрагментація купи на glibc; -Djemalloc=auto|enabled|disabled)
 
 _\*Лише для компіляції_
 

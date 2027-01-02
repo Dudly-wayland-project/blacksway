@@ -24,6 +24,7 @@ irc.libera.chat)
 * gdk-pixbuf2 (選擇性: system tray)
 * [scdoc](https://git.sr.ht/~sircmpwn/scdoc) (選擇性: man pages) \*
 * git \*
+* [jemalloc](https://jemalloc.net/) (選擇性: 減少 glibc 上的堆碎片；-Djemalloc=auto|enabled|disabled)
 
 _\*編譯時相依_
 

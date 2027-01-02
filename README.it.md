@@ -25,6 +25,7 @@ Installa le dipendenze:
 * gdk-pixbuf2 (opzionale: area di notifica)
 * [scdoc] (opzionale: pagine del manuale) \*
 * git (opzionale: informazioni sulla versione) \*
+* [jemalloc](https://jemalloc.net/) (opzionale: minore frammentazione dell'heap su glibc; -Djemalloc=auto|enabled|disabled)
 
 _\* Dipendenza necessaria per la compilazione_
 

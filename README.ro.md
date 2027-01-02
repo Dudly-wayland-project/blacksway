@@ -22,6 +22,7 @@ Dependențe pentru instalare:
 * gdk-pixbuf2 (opțional, dacă doriți să aveți system tray)
 * [scdoc](https://git.sr.ht/~sircmpwn/scdoc) (opțional, pentru paginile man) \*
 * git (opțional, pentru informații de versiune) \*
+* [jemalloc](https://jemalloc.net/) (opțional: mai puțină fragmentare a heap-ului pe glibc; -Djemalloc=auto|enabled|disabled)
 
 *Dependențe doar pentru compilare*
 

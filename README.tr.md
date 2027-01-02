@@ -24,6 +24,7 @@ Aşağıdaki bağımlılıkları yükleyin:
 * gdk-pixbuf2 (isteğe bağlı: system tray)
 * [scdoc] (isteğe bağlı: man pages) \*
 * git (isteğe bağlı: version info) \*
+* [jemalloc](https://jemalloc.net/) (isteğe bağlı: glibc üzerinde daha az heap parçalanması; -Djemalloc=auto|enabled|disabled)
 
 _\*Derleme-anı bağımlılıkları_
 

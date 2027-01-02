@@ -24,6 +24,7 @@ blacksway 是和 [i3](https://i3wm.org/) 兼容的 [Wayland](http://wayland.free
 * gdk-pixbuf2 (可选的: system tray)
 * [scdoc](https://git.sr.ht/~sircmpwn/scdoc) (可选: man pages) \*
 * git \*
+* [jemalloc](https://jemalloc.net/) (可选: 减少 glibc 上的堆碎片；-Djemalloc=auto|enabled|disabled)
 
 _\*编译时依赖_
 

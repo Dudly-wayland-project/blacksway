@@ -25,6 +25,7 @@ Installationsafhængigheder:
 * gdk-pixbuf2 (valgfrit: system tray)
 * [scdoc] (valgfrit: man pages) \*
 * git \*
+* [jemalloc](https://jemalloc.net/) (valgfrit: mindre heap-fragmentering på glibc; -Djemalloc=auto|enabled|disabled)
 
 _\*Kompileringsafhængighed_
 

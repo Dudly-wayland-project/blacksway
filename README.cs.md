@@ -27,6 +27,7 @@ Nainstalujte závislosti:
 * [swaybg] (volitelné: tapeta plochy)
 * [scdoc] (volitelné: man stránky) \*
 * git (volitelné: informace o verzi) \*
+* [jemalloc](https://jemalloc.net/) (volitelné: menší fragmentace haldy na glibc; -Djemalloc=auto|enabled|disabled)
 
 _\* Závislost pouze pro kompilaci_
 

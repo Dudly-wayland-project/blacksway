@@ -22,6 +22,7 @@ sway benötigt die folgenden Pakete:
 * [swaybg] (Optional, wird für das Setzen von Desktophintergrundbildern benötigt)
 * [scdoc] (Optional, wird für die Dokumentation (Man Pages) benötigt)\*
 * git (Optional: Versionsinfo)\*
+* [jemalloc](https://jemalloc.net/) (Optional: geringere Heap-Fragmentierung auf glibc; -Djemalloc=auto|enabled|disabled)
 
 _\*Werden nur für das Kompilieren benötigt_
 

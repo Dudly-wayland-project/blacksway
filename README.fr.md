@@ -30,6 +30,7 @@ Installez les dépendances :
 * gdk-pixbuf2 (optionnel : system tray)
 * [scdoc] (optionnel : requis pour les pages man) \*
 * git (optionnel : information de version) \*
+* [jemalloc](https://jemalloc.net/) (optionnel : moins de fragmentation du tas sur glibc ; -Djemalloc=auto|enabled|disabled)
 
 _\* Requis uniquement pour la compilation_
 

@@ -28,6 +28,7 @@ Install dependencies:
 * [swaybg] (optional: wallpaper)
 * [scdoc] (optional: man pages) \*
 * git (optional: version info) \*
+* [jemalloc](https://jemalloc.net/) (optional: lower heap fragmentation on glibc; -Djemalloc=auto|enabled|disabled)
 
 _\* Compile-time dep_
 

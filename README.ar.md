@@ -27,6 +27,7 @@ blacksway
 * gdk-pixbuf2 (optional: system tray)
 * [scdoc] (optional: man pages) \*
 * git (optional: version info) \*
+* [jemalloc](https://jemalloc.net/) (اختياري: تقليل تجزئة الذاكرة على glibc؛ -Djemalloc=auto|enabled|disabled)
 
 _\* Compile-time dep_
 

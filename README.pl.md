@@ -23,6 +23,7 @@ Zainstaluj zależności:
 * gdk-pixbuf2 (opcjonalnie: system tray)
 * [scdoc](https://git.sr.ht/~sircmpwn/scdoc) (opcjonalnie: strony pomocy man) \*
 * git \*
+* [jemalloc](https://jemalloc.net/) (opcjonalnie: mniejsza fragmentacja sterty na glibc; -Djemalloc=auto|enabled|disabled)
 
 _\*zależności kompilacji_
 

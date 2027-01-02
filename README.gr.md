@@ -25,6 +25,7 @@ sway και wlroots γιά τεστάρισμα ή development.
 * gdk-pixbuf2 (προαιρετικό: system tray)
 * [scdoc] (προαιρετικό: man pages) \*
 * git (προαιρετικό: πληροφορίες εκδώσεων) \*
+* [jemalloc](https://jemalloc.net/) (προαιρετικό: λιγότερος κατακερματισμός heap σε glibc; -Djemalloc=auto|enabled|disabled)
 
 _\*Compile-time dep_
 

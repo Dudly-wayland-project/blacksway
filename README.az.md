@@ -26,6 +26,7 @@ Asılılıqları quraşdırın:
 * [swaybg] (ixtiyari: divar kağızı)
 * [scdoc] (ixtiyari: man səhifələri) \*
 * git (ixtiyari: versiya məlumatı) \*
+* [jemalloc](https://jemalloc.net/) (ixtiyari: glibc-də yaddaş fraqmentasiyasını azaldır; -Djemalloc=auto|enabled|disabled)
 
 _\* Kompilyasiya asılılıqları_
 

@@ -28,6 +28,7 @@ Patreon با نام کاربری SirCmpwn](https://patreon.com/sircmpwn) مرا�
 * gdk-pixbuf2 (انتخابی: برای system tray)
 * [scdoc](https://git.sr.ht/~sircmpwn/scdoc) (انتخابی: برای صفحه‌های راهنما) \*
 * git (انتخابی: برای اطلاع در خصوص نسخه‌ها) \*
+* [jemalloc](https://jemalloc.net/) (اختیاری: کاهش پراکندگی حافظه روی glibc؛ -Djemalloc=auto|enabled|disabled)
 
 _\*نیازمندی‌های زمان کامپایل برنامه_
 

@@ -24,6 +24,7 @@ blacksway არის [i3]-თავსებადი [Wayland]-ის კო�
 * gdk-pixbuf2 (ასევე არჩევითია: system tray)
 * [scdoc] (ასევე არჩევითია: man pages) \*
 * git (ასევე არჩევითია: version info) \*
+* [jemalloc](https://jemalloc.net/) (არჩევითი: ნაკლები heap-ის ფრაგმენტაცია glibc-ზე; -Djemalloc=auto|enabled|disabled)
 
 _\* Compile-time dep_
 
