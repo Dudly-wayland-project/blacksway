@@ -30,7 +30,9 @@ static void background_effect_update_layer(struct wlr_surface *surface) {
 	if (!layer_surface || !layer_surface->data) {
 		return;
 	}
-	layer_configure_surface_effects(layer_surface->data, NULL);
+	struct sway_layer_surface *layer = layer_surface->data;
+	layer_effects_invalidate(layer);
+	layer_configure_surface_effects(layer, NULL);
 }
 
 static void background_effect_destroy(struct sway_background_effect *effect,

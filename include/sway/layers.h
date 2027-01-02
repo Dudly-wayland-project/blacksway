@@ -27,6 +27,8 @@ struct sway_layer_surface {
 	struct blacksway_scene_effect *effect;
 	struct blacksway_scene_blur *blur_node;
 	struct blacksway_scene_shadow *shadow_node;
+	struct blacksway_scene_buffer *surface_buffer;
+	bool effects_dirty;
 
 	bool blur_enabled;
 	bool blur_xray;
@@ -61,6 +63,7 @@ struct blacksway_scene_buffer;
 void layer_apply_criteria(struct sway_layer_surface *surface,
 		struct layer_criteria *criteria);
 
+void layer_effects_invalidate(struct sway_layer_surface *surface);
 void layer_configure_surface_effects(struct sway_layer_surface *surface,
 		struct blacksway_scene_buffer *buffer);
 

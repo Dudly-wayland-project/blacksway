@@ -72,6 +72,13 @@ void layer_apply_criteria(struct sway_layer_surface *surface,
 		surface->blur_ignore_transparent = false;
 		surface->shadow_enabled = false;
 	}
+	surface->effects_dirty = true;
+}
+
+void layer_effects_invalidate(struct sway_layer_surface *surface) {
+	if (surface) {
+		surface->effects_dirty = true;
+	}
 }
 
 static void layer_parse_criteria(struct sway_layer_surface *surface) {
@@ -104,8 +111,22 @@ static void layer_mark_blur_dirty(struct sway_layer_surface *surface) {
 
 void layer_configure_surface_effects(struct sway_layer_surface *surface,
 		struct blacksway_scene_buffer *buffer) {
+	if (!surface || !surface->layer_surface) {
+		return;
+	}
+	if (buffer && buffer != surface->surface_buffer) {
+		surface->surface_buffer = buffer;
+		surface->effects_dirty = true;
+	}
+	if (!surface->effects_dirty) {
+		return;
+	}
+	surface->effects_dirty = false;
 	if (sway_perf_stats_enabled()) {
 		sway_perf_stats_layer_calls++;
+	}
+	if (!buffer) {
+		buffer = surface->surface_buffer;
 	}
 	int width = surface->layer_surface->surface->current.width;
 	int height = surface->layer_surface->surface->current.height;
@@ -445,6 +466,7 @@ static void handle_surface_commit(struct wl_listener *listener, void *data) {
 		wl_container_of(listener, surface, surface_commit);
 
 	struct wlr_layer_surface_v1 *layer_surface = surface->layer_surface;
+	layer_effects_invalidate(surface);
 	layer_mark_blur_dirty(surface);
 	uint32_t committed = layer_surface->current.committed;
 	if (layer_surface->initialized && committed & WLR_LAYER_SURFACE_V1_STATE_LAYER) {
